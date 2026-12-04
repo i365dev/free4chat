@@ -24,27 +24,18 @@ experiment procedures.
   Cloudflare Secrets Store bindings. The Agent may inspect store IDs/names,
   secret names, and binding names, but must never retrieve or receive secret
   values. Do not read `.dev.vars` for deployed dogfood.
-- Treat the SFU App ID and App Secret as separate inputs. Use `SFU_APP_ID`
-  through its pre-provisioned Cloudflare Secrets Store entry without reading
-  or printing its value. Store both inputs as pre-provisioned Cloudflare Secrets Store
-  entries, and bind them as `SFU_APP_ID_STORE` and `SFU_APP_SECRET_STORE`.
-  They must belong to the same Cloudflare Calls/SFU app. For this repository's
-  dogfood setup, verify the metadata names `free4chat-dogfood-sfu-appid` and
-  `free4chat-dogfood-sfu-secret` are active and scoped to Workers. Never read
-  either value and never use `.dev.vars` for a deployed run. The App ID is
-  treated as opaque configuration so the experiment has one credential source
-  and cannot accidentally print local values.
-- The App ID may identify the production SFU app. In that case the temporary
-  Worker uses the production SFU API to create media sessions, while its Worker,
-  Durable Object namespace, and KV remain isolated. Do not deploy, mutate, tail,
-  or delete the production Worker or routes. The Human must explicitly request
-  this experiment before production SFU sessions are created.
-- Confirm the target source supports asynchronous `get()` calls on both Store
-  bindings before deployment. Do not bind a Secrets Store object under the
-  string `SFU_APP_ID` or assume a Worker `vars` entry can be populated directly
-  from a Store value. If the source lacks `SFU_APP_ID_STORE` support, add and
-  validate that generic binding support in the experiment branch before
-  deploying; do not retrieve the value to work around it.
+- Treat the SFU App ID and App Secret as separate inputs, both read at
+  runtime from pre-provisioned Cloudflare Secrets Store entries bound as
+  `SFU_APP_ID_STORE` and `SFU_APP_SECRET_STORE` (same Calls/SFU app; metadata
+  names `free4chat-dogfood-sfu-appid` / `free4chat-dogfood-sfu-secret`, active
+  and scoped to Workers). Never retrieve either value, never bind a Store
+  object as `SFU_APP_ID` or expect a `vars` entry to be populated from a Store.
+  If the target source lacks async `get()` support for both bindings, add and
+  validate that support in the experiment branch before deploying.
+- The App ID may identify the production SFU app: the temporary Worker then
+  creates production SFU sessions while its Worker, DO namespace, and KV stay
+  isolated. The Human must explicitly request this before such sessions are
+  created.
 - Keep temporary configuration outside the repository whenever possible.
 - Do not create a release, tag, production deployment, or automatic merge.
 
@@ -92,30 +83,17 @@ Wrangler config.
 ## Real acceptance flow
 
 Before interpreting any Runtime, capability, media, or participant-transport
-failure, run the local Runtime provenance preflight using the exact CLI binary
-and `FREE4CHAT_AGENT_DIR` selected for the dogfood run:
-
-```bash
-free4chat-agent provenance --room <room-id>
-```
-
-Continue only when `decision` is `valid`, the CLI and daemon build identities
-match, and the selected resident's opaque Runtime root and `runtimeHostId`
-belong to the intended experiment. Resolve `mismatch` or `ambiguous` by
-reselecting the correct root/host-owned daemon and rerun the preflight. Do not
-compare direct Runtime evidence with Room evidence until provenance proves
-they belong to the intended daemon/root. The output is allow-listed and does
-not contain local paths, host seed material, participant handles, or Room
-selectors.
+failure, pass the provenance gate in
+[`free4chat-lifecycle-diagnostics` §0](../free4chat-lifecycle-diagnostics/SKILL.md#0-runtime-provenance-is-a-mandatory-first-gate)
+with the exact CLI binary and `FREE4CHAT_AGENT_DIR` selected for this run.
 
 - Use two independent browser contexts, not two tabs sharing cookies/storage.
 - Create or join one real Room and use a real Agent participant through the
   supported MCP/Runtime path. Do not fake Task events or call Durable Object
   storage directly.
-- Install and join the Runtime without STT/TTS provider setup by default.
-  Ordinary deployed Task acceptance must not prompt for speech-provider
-  passwords. Configure speech credentials only for an explicitly requested
-  STT, Live Transcript, Meeting Notes, or Voice Reply acceptance case.
+- Install and join the Runtime without STT/TTS setup
+  ([defaults](../free4chat-local-e2e/SKILL.md#runtime-installation-defaults));
+  configure speech credentials only for an explicitly requested speech case.
 - Submit a natural Human request. For generated Task Apps, the request must
   not name bridge APIs or prescribe `publish_generated_app`; the Agent must
   discover `generated-app describe --json` from the compact Task affordance.
