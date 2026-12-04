@@ -23,14 +23,11 @@ to catch regressions in the real product surface before review or deployment.
 
 ## Choose browser checks by affected surface
 
-Run the existing browser suite for each changed surface from `app/`:
-
-| Surface                                               | Check                                                                      |
-| ----------------------------------------------------- | -------------------------------------------------------------------------- |
-| Homepage width or scrolling                           | `yarn e2e:homepage-ui` (real-route browser gate; runs in CI)               |
-| Homepage signal-collapse animation                    | `yarn e2e:homepage` (Chromium + WebKit; optional animation-specific check) |
-| Room participant/Stage, overlays, or Room App layout  | `yarn e2e:room-app-host`                                                   |
-| Room join, messaging, or participant interaction flow | `yarn e2e:room`                                                            |
+From `app/`, run the `e2e:*` suite (see `package.json`) for each changed
+surface: homepage width/scrolling → `e2e:homepage-ui` (real-route gate, runs in
+CI); homepage signal-collapse animation → `e2e:homepage`; Room participant/Stage,
+overlays, or Room App layout → `e2e:room-app-host`; Room join, messaging, or
+participant interaction → `e2e:room`.
 
 Use the configured viewport projects rather than a single desktop screenshot.
 The Room App host matrix covers Chromium desktop and WebKit desktop, phone,
@@ -44,8 +41,8 @@ Participant identity visuals must be viewer-independent: the same participant
 must render the same planet SVG for self and remote viewers. Self/remote status
 may change surrounding UI affordances such as a halo, label, or controls, but
 must not recolor or otherwise mutate the planet itself.
-Follow the repository's local browser setup in
-`.agent/skills/free4chat-local-e2e/SKILL.md`; do not weaken production origin
+Follow the local browser setup in
+[`free4chat-local-e2e`](../free4chat-local-e2e/SKILL.md); do not weaken production origin
 checks to make a local browser test pass.
 
 ## Check geometry and interaction in the browser

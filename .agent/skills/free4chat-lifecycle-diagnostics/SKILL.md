@@ -51,7 +51,8 @@ or participant-transport evidence:
 5. Require the selector to match exactly one resident, and verify that its
    `runtimeHostId` is the expected Runtime host for this experiment.
 
-Treat `mismatch` or `ambiguous`, a missing identity, or a non-unique resident
+The command's output is allow-listed: no raw root path, host seed, participant
+handles, or Room selector. Treat `mismatch` or `ambiguous`, a missing identity, or a non-unique resident
 selection as **non-comparable evidence**. Correct executable/root/daemon
 selection and rerun provenance before diagnosing a transport failure. Keep
 the same executable and `FREE4CHAT_AGENT_DIR` for the observations being
@@ -81,23 +82,14 @@ The same rule applies to any direct Runtime versus Room/Browser comparison.
    adjacent layer (for example, direct capability invocation succeeds and the
    App surfaces a bounded error). Keep the provenance gate attached to any
    cross-layer comparison.
-3. **Collect Browser evidence** from the parent Room page's DevTools console,
-   not the App iframe. Use the existing bounded, local opt-in surface:
-
-   ```js
-   window.__free4chatRoomAppTransportDiagnostics.enable()
-   window.__free4chatRoomAppTransportDiagnostics.current()
-   window.__free4chatRoomAppTransportDiagnostics.read()
-   window.__free4chatRoomAppTransportDiagnostics.disable()
-   ```
-
+3. **Collect Browser evidence** from the parent Room page's DevTools console
+   (not the App iframe) with the opt-in trace documented in
+   [DEVELOPMENT.md](../../../DEVELOPMENT.md#room-app-transport-trace-browser).
    Capture `current()` and `read()` on each relevant Human Room page around
-   the event. Find the **first failed lifecycle transition**, not just the
-   final public `unavailable`. Follow the local subscriber, publisher,
-   PeerConnection, and Room-socket epochs/generations and bounded reason
-   classes. The trace is off by default, page-local, bounded, and observational;
-   it does not alter retry or recovery behavior. Call `disable()` after capture.
-   Remove participant IDs before sharing evidence.
+   the event, find the **first failed lifecycle transition** (not just the
+   final public `unavailable`), and follow the subscriber, publisher,
+   PeerConnection, and Room-socket epochs and bounded reason classes. Call
+   `disable()` after capture.
 4. **Collect Runtime evidence** from the existing Runtime participant-transport
    diagnostics. Correlate the projection generation with the ordered lifecycle:
 

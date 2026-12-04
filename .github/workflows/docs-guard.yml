@@ -1,0 +1,44 @@
+name: Docs Guard
+
+# Byte budgets for AGENTS.md / skills and relative link + #anchor validation
+# across agent-facing docs. Dependency-free; see
+# .github/scripts/check-agent-docs.mjs.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - cf-sfu
+    paths:
+      - "AGENTS.md"
+      - "DEVELOPMENT.md"
+      - ".agent/skills/**"
+      - ".github/*.md"
+      - "docs/**"
+      - "app/public/agent.md"
+      - ".github/scripts/check-agent-docs.mjs"
+      - ".github/workflows/docs-guard.yml"
+  pull_request:
+    paths:
+      - "AGENTS.md"
+      - "DEVELOPMENT.md"
+      - ".agent/skills/**"
+      - ".github/*.md"
+      - "docs/**"
+      - "app/public/agent.md"
+      - ".github/scripts/check-agent-docs.mjs"
+      - ".github/workflows/docs-guard.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  docs-guard:
+    name: Doc budgets & links
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: app/.nvmrc
+      - name: Check agent-facing docs
+        run: node .github/scripts/check-agent-docs.mjs

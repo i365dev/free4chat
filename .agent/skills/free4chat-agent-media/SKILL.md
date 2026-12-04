@@ -1,42 +1,23 @@
 ---
 name: free4chat-agent-media
-description: free4chat Agent media plane (Go runtime, in-process Pion) architecture quick reference and staged debugging discipline — multi-MID attribution, signaling direction self-inspection, lazy OnTrack, daemon/env traps. Use when debugging Meeting Notes audio, Voice Reply, image/text attachments, unresponsive agents, or non-flowing RTP.
+description: free4chat Agent media plane (Go runtime, in-process Pion) — staged debugging discipline, signaling and attribution traps, and the provenance-first rules for real media experiments (Live Transcript, Meeting Notes, Voice Reply, attachments, non-flowing RTP).
 ---
 
-# free4Chat Agent media plane quick reference (Go runtime, in-process Pion)
+# Free4Chat Agent media plane
 
-Canonical runtime: `agent/` (self-contained Go binary). Media:
-`agent/internal/media/` — `media.Controller` + `media.Bridge` with Pion
-compiled into the same executable. There is no child process, no sidecar
-engine bridge, no separately provisioned engine binary.
+Canonical runtime: `agent/` (one Go binary, Pion in-process; media code in
+`agent/internal/media/`). The Runtime owns all communication — MCP, every
+`/api/sfu/*` call, credentials. One shared media session serves Human-audio
+ingress (Live Transcript / legacy Meeting Notes) and Voice Reply egress;
+bootstrap is receive-only and the outbound track is armed only when the voice
+grant activates. Authorization and revocation rules live in
+[`AGENTS.md`](../../../AGENTS.md#agent-media-authorization); this skill is the
+debugging procedure. Install and join without speech credentials by default
+([defaults](../free4chat-local-e2e/SKILL.md#runtime-installation-defaults)).
+`read_attachment` returns text files as a JSON envelope the Runtime inlines as
+`event.textFile`; images ride MCP ImageContent.
 
-## Architecture in one diagram
-
-```
-Human browsers ──WebRTC──> Cloudflare SFU <──in-process Pion── free4chat-agent (Go)
-                                                                 │ resident daemon
-                                  media.Controller (meetingNotes grant)
-                                  → per-MID Opus frames → Doubao STT → transcript
-                                  → Voice Reply: TTS PCM → Opus → publish
-```
-
-- **The Go runtime owns all communication**: MCP join/heartbeat/grant polling,
-  every `/api/sfu/*` call, and credentials. Pion is in the same binary.
-- Runtime installation and ordinary Room tests default to no STT/TTS
-  configuration, so they require no speech-provider password. Configure the
-  relevant provider only for an explicit STT, Live Transcript, Meeting Notes,
-  or Voice Reply acceptance test.
-- **ONE shared media session** serves both Meeting Notes (Human audio ingress)
-  and Voice Reply (Agent audio egress); bootstrap is receive-only and the
-  outbound track is armed only at voice-grant activation.
-- The meetingNotes grant is room state owned by `RoomSession`: every Agent
-  media operation re-checks the current grant, and Stop is a server-side
-  track close (`do/realtimeMedia.ts`), never a UI toggle.
-- Text attachments: `read_attachment` returns a JSON envelope
-  `{attachment,data,text}` for text/* files; the runtime inlines them as
-  `event.textFile`. Images ride MCP ImageContent.
-
-## Staged verification discipline (follow on every investigation)
+## Staged verification (stop at the first failing stage)
 
 ```
 A PC+server-events DC → B offer+full ICE gather → C authorized session creation
@@ -45,50 +26,30 @@ A PC+server-events DC → B offer+full ICE gather → C authorized session creat
 → H OnTrack metadata → I ReadRTP count > 0
 ```
 
-- Stop at the first failing stage; investigate only that stage.
-- REST 200 ≠ media. OnTrack ≠ RTP.
-- **Pion OnTrack is lazy**: it fires only when SRTP packets arrive. Fully
-  successful signaling with nobody speaking = no OnTrack, not a bug.
-- **pc.OnTrack handler must be registered at PC creation** (Pion semantics are
-  assignment-based; late registration loses events).
-
-## Signaling direction: always branch on the actual type
-
-- Production `agent-session` uses the native initial-offer contract: the
-  request carries `sessionDescription{offer}` and the response is the answer.
-- `tracks/new` always returns a **server OFFER** + mid ⇒ setRemote(offer),
-  assert have-remote-offer, createAnswer, setLocal, PUT renegotiate.
-  `requiresImmediateRenegotiation` is telemetry only, never a substitute for
-  inspecting the returned description type.
-
-## Multi-participant attribution
-
-- Each human publishes an independent track; the SFU forwards tracks
-  separately and Pion keeps one receiver per MID ⇒ simultaneous speech does
-  not cross-contaminate. Bind by exact equality between the tracks/new mid
-  and transceiver.mid — never by callback order.
-
-## Stop semantics
-
-Stop makes the server immediately close the agent's subscribed mids ⇒
-transcript freezes at once. Never assume client-side soft-stop.
-
-## High-frequency environment traps
+- REST 200 ≠ media. OnTrack ≠ RTP. Never infer a later-layer cause before an earlier gate passed.
+- **Pion `OnTrack` is lazy**: it fires only when SRTP packets arrive, so successful signaling with nobody speaking yields no `OnTrack`. Register `pc.OnTrack` at PC creation (assignment semantics; late registration loses events).
+- **Branch on the actual description type.** `agent-session` takes a native initial offer and returns the answer; `tracks/new` returns a server OFFER + mid ⇒ setRemote(offer), createAnswer, setLocal, PUT renegotiate. `requiresImmediateRenegotiation` is telemetry only.
+- **Attribution:** one independent track and Pion receiver per MID, so simultaneous speech does not cross-contaminate. Bind by exact equality of the `tracks/new` mid and `transceiver.mid`, never by callback order.
+- **Stop** makes the server close the Agent's subscribed mids immediately; never assume client-side soft-stop.
 
 | Symptom | Root cause |
 | --- | --- |
-| Daemon ignores changed env | The resident daemon keeps the environment from first spawn → restart it, join again |
-| @tag gets no reply | addressed=false: targets are injected by the browser UI; curl/agent-sent text cannot address anyone (by design) |
-| Image unreadable, model claims "500" | Check the runtime's attachment-error log first; models embellish unavailable-image notes with plausible status codes |
-| Browser cannot join under wrangler dev | Origin allow-list only has localhost:3000; Turnstile via build-time `NEXT_PUBLIC_TURNSTILE_DISABLED=1` |
+| Daemon ignores changed env | The resident daemon keeps its first-spawn environment → restart it and join again |
+| @tag gets no reply | `addressed=false`: targets come from the browser UI; curl/agent-sent text cannot address anyone |
+| Image unreadable, model claims "500" | Check the Runtime's attachment-error log; models embellish unavailable-image notes |
+| Browser cannot join under `wrangler dev` | Origin allow-list has only `localhost:3000`; Turnstile switches in [DEVELOPMENT.md](../../../DEVELOPMENT.md#turnstile-locally) |
 
-## Test/build commands (canonical Go runtime)
+## Real media experiments
 
-```bash
-cd agent && go test ./... -count=1 -timeout 300s   # Go runtime tests, authoritative gate
-cd app   && npm run type-check && npm test          # Worker/DO vitest
-```
+Use for real browser/media experiments against a deployed environment (not
+generic local E2E: [`free4chat-local-e2e`](../free4chat-local-e2e/SKILL.md)).
 
-The frozen Node runtime tag `node-agent-runtime-e2e-2026-08-27` / branch
-`archive/node-agent-runtime` document the pre-Go sidecar architecture; they
-are historical references, not a supported runtime path.
+- **Hard rule:** if provenance cannot be proved, abort and mark the result **INVALID**; do not interpret logs or choose a fix from them. Each experiment states one hypothesis and changes one variable (do not debug bootstrap, STT, TTS, Pion, Worker, and playback in one run).
+- **Provenance:** canonical repo on a clean `cf-sfu` with the exact `origin/cf-sfu` `HEAD` SHA recorded (no worktrees; bisects are a separate explicit mode); the official release binary, version from `free4chat-agent doctor --json` and its `SHA256SUMS` entry; the [provenance gate](../free4chat-lifecycle-diagnostics/SKILL.md#0-runtime-provenance-is-a-mandatory-first-gate); exactly one fresh daemon and one resident Agent, started when the process count is zero. Never terminate unrelated OpenCode, Codex, Claude, editor, browser, or user processes.
+- **Fresh disposable Room per experiment** (e.g. `e2e-mn-YYYYMMDD-HHMMSS`, `e2e-vr-…`); never reuse a long-lived debugging room, since participants, leases, grants, and media history invalidate a clean run.
+- **Golden control before treatment.** With Voice Reply OFF, the Human-audio control must pass every gate: Agent joined, PeerConnection and server-events DC created, offer/answer applied, ICE and PeerConnection connected, remote Human opus track received, UI shows Listening, RTP frames observed, real speech reaches STT, ≥1 committed transcript segment. If any fails the Voice experiment is INVALID.
+- **Voice treatment:** same SHA, binary, Worker, browser, credentials, and provider config as the control, in a second fresh Room, Live Transcript/Meeting Notes OFF, Voice Reply on for exactly one Agent, one minimal deterministic request. Walk in order: grant (`voiceReplyMediaAvailable`, `active`, `targetsSelf`) → provider and `voice_reply_started` → turn (`voice_turn_started`, TTS chunks, PCM frames, finished/failed) → publication (publish arm, local MID as boolean only, `/tracks` 2xx, remote description applied) → outbound RTP count → browser (announcement, subscription, `ontrack`, audio `srcObject`, audible playback).
+- **Safe evidence:** booleans, HTTP status, safe error codes, counts, media kind/codec, connection/signaling state, versions, SHAs, disposable Room labels. Never record participant IDs, handles/tokens, API keys, session IDs, identity-bearing track names, MID values, SDP, ICE contents, fingerprints, IPs, provider credentials, raw audio, transcript text, or upstream bodies.
+- **On failure, report before any code change** (no edit, PR, or delegated fix): hypothesis, repo SHA, Runtime version and `SHA256SUMS` entry, fresh-Room confirmation, process counts, golden-control result, stage reached, first failed gate, safe evidence, what was ruled out, what remains unknown. Then request root-cause review.
+
+Build and test gates: `cd agent && go test ./... -count=1`; `cd app && yarn type-check && yarn test`.
