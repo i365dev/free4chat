@@ -1,4 +1,11 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react"
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("next/router", () => ({
@@ -27,6 +34,7 @@ vi.mock("../hooks/useTurnstile", () => ({
 }))
 
 import type { Message } from "@common/types"
+import { trackAnalyticsEvent } from "@common/utils"
 
 import RoomContent from "./RoomContent"
 import {
@@ -537,5 +545,44 @@ describe("RoomContent — narrow-screen composition", () => {
     expect(classes(stage)).not.toContain("hidden")
     expect(stage).toHaveStyle({ width: "100%" })
     expect(stage).toContainElement(host)
+  })
+
+  it("shows the solo-human invite prompt inside the 390px phone sheet and copies the clean Room URL", async () => {
+    window.innerWidth = PHONE_WIDTH
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.assign(navigator, { clipboard: { writeText } })
+    renderRoom({
+      roomAppsEnabled: true,
+      participants: [localParticipant, piParticipant],
+    })
+
+    fireEvent.click(screen.getByTestId("stage-apps-launcher"))
+    fireEvent.click(screen.getByTestId("launcher-app-test-app-1"))
+
+    const sheet = screen.getByTestId("room-mobile-sheet")
+    const host = within(sheet).getByTestId("room-app-host")
+    const soloStrip = within(host).getByTestId("room-app-solo-invite")
+    expect(soloStrip).toHaveTextContent(
+      "Only you are in this Room — share the link to invite others"
+    )
+    const iframe = within(host).getByTestId("room-app-iframe")
+    expect(iframe).toBeVisible()
+    expect(classes(iframe)).toContain("flex-1")
+    expect(classes(iframe)).toContain("min-h-0")
+
+    vi.mocked(trackAnalyticsEvent).mockClear()
+    fireEvent.click(
+      within(soloStrip).getByRole("button", { name: "Copy invite link" })
+    )
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+    expect(writeText).toHaveBeenLastCalledWith(
+      `${window.location.origin}/room?id=test-room&app=test-app-1`
+    )
+    expect(trackAnalyticsEvent).toHaveBeenLastCalledWith("InviteLinkCopied", {
+      surface: "room_app",
+      roomType: "audio",
+      app: "test-app-1",
+    })
+    expect(await within(soloStrip).findByText("Copied!")).toBeInTheDocument()
   })
 })

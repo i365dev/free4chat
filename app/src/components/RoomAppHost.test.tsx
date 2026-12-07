@@ -1578,4 +1578,81 @@ describe("RoomAppHost App-instance transport lifetime", () => {
     failingRead.mockRestore()
     failingWrite.mockRestore()
   })
+
+  it("shows the solo-human invite strip for 1 Human (even with an Agent) and hides it on 2 Humans without replacing the iframe or port", async () => {
+    setProductionRoomAppCatalog([app])
+    vi.stubGlobal("MessageChannel", TestMessageChannel)
+    const onInvite = vi.fn().mockResolvedValue(true)
+    const agent: RoomAppParticipantProjection = {
+      participantId: "agent-a",
+      name: "Pi",
+      kind: "agent",
+    }
+    const baseProps = {
+      app,
+      appInstanceId: "test-app:room",
+      self,
+      subscribe: () => () => undefined,
+      send: () => true,
+      subscribeUnicast: () => () => undefined,
+      subscribeUnicastResults: () => () => undefined,
+      sendUnicast: () => "sent" as const,
+      onClose: () => undefined,
+      onInvite,
+    }
+
+    const rendered = render(
+      <RoomAppHost {...baseProps} participants={[self]} isFullscreen={false} />
+    )
+    const iframe = screen.getByTestId("room-app-iframe") as HTMLIFrameElement
+    const frameWindow = { postMessage: vi.fn() }
+    Object.defineProperty(iframe, "contentWindow", { value: frameWindow })
+    fireEvent.load(iframe)
+    const bootstrap = frameWindow.postMessage.mock.calls[0][0]
+    const port = lastChannel!.port1
+    act(() => {
+      port.emit({
+        type: "ready",
+        appInstanceId: "test-app:room",
+        handshakeToken: bootstrap.handshakeToken,
+      })
+    })
+
+    const strip = screen.getByTestId("room-app-solo-invite")
+    expect(strip).toHaveTextContent(
+      "Only you are in this Room — share the link to invite others"
+    )
+    const copyButton = screen.getByRole("button", { name: "Copy invite link" })
+    fireEvent.click(copyButton)
+    expect(await screen.findByText("Copied!")).toBeInTheDocument()
+    expect(onInvite).toHaveBeenCalledTimes(1)
+    expect(
+      screen.getByRole("button", { name: "Invite to this activity" })
+    ).toHaveTextContent("Invite")
+
+    // Presence of an Agent participant must NOT suppress the solo-Human cue.
+    rendered.rerender(
+      <RoomAppHost
+        {...baseProps}
+        participants={[self, agent]}
+        isFullscreen={true}
+      />
+    )
+    expect(screen.getByTestId("room-app-solo-invite")).toBeInTheDocument()
+    expect(screen.getByTestId("room-app-iframe")).toBe(iframe)
+
+    // Joining a second Human hides the solo strip while preserving iframe & port.
+    rendered.rerender(
+      <RoomAppHost
+        {...baseProps}
+        participants={[...participants, agent]}
+        isFullscreen={false}
+      />
+    )
+    expect(screen.queryByTestId("room-app-solo-invite")).toBeNull()
+    expect(screen.getByTestId("room-app-iframe")).toBe(iframe)
+    expect(lastChannel!.port1).toBe(port)
+    expect(port.close).not.toHaveBeenCalled()
+    rendered.unmount()
+  })
 })

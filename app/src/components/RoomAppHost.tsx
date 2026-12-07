@@ -186,7 +186,9 @@ export default function RoomAppHost({
   const pendingAgentRequestsRef = useRef(new Map<string, number>())
   const [ready, setReady] = useState(false)
   const [failed, setFailed] = useState(false)
-  const [inviteCopied, setInviteCopied] = useState(false)
+  const [copiedSource, setCopiedSource] = useState<"header" | "solo" | null>(
+    null
+  )
   const inviteCopiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null
   )
@@ -199,7 +201,7 @@ export default function RoomAppHost({
     []
   )
 
-  const handleInvite = async () => {
+  const handleInvite = async (source: "header" | "solo") => {
     if (!onInvite) return
     let copied = false
     try {
@@ -208,11 +210,11 @@ export default function RoomAppHost({
       return
     }
     if (!copied) return
-    setInviteCopied(true)
+    setCopiedSource(source)
     if (inviteCopiedTimerRef.current) clearTimeout(inviteCopiedTimerRef.current)
     inviteCopiedTimerRef.current = setTimeout(() => {
       inviteCopiedTimerRef.current = null
-      setInviteCopied(false)
+      setCopiedSource(null)
     }, 2000)
   }
 
@@ -693,6 +695,12 @@ export default function RoomAppHost({
   if (!appUsable)
     return <div role="alert">This Room App is not allowlisted.</div>
 
+  const humanParticipantCount = projectRoomAppParticipants(participants).filter(
+    (participant) => participant.kind === "human"
+  ).length
+  const showSoloInvite =
+    Boolean(onInvite) && !failed && humanParticipantCount === 1
+
   return (
     <section
       aria-label={app.label}
@@ -719,13 +727,13 @@ export default function RoomAppHost({
           {onInvite && (
             <button
               type="button"
-              onClick={() => void handleInvite()}
+              onClick={() => void handleInvite("header")}
               aria-label="Invite to this activity"
               title="Copy an invite link for this activity"
               className="rounded px-2 py-1 text-gray-400 hover:bg-gray-800 hover:text-white"
             >
               <span aria-live="polite">
-                {inviteCopied ? "Copied!" : "Invite"}
+                {copiedSource === "header" ? "Copied!" : "Invite"}
               </span>
             </button>
           )}
@@ -748,6 +756,28 @@ export default function RoomAppHost({
           </button>
         </div>
       </div>
+      {showSoloInvite && (
+        <div
+          data-testid="room-app-solo-invite"
+          className="flex flex-none items-center justify-between gap-2 border-b border-gray-800 bg-gray-900/80 px-3 py-1.5 text-xs text-gray-300"
+        >
+          <span
+            className="min-w-0 truncate text-gray-300"
+            title="Only you are in this Room — share the link to invite others"
+          >
+            Only you are in this Room — share the link to invite others
+          </span>
+          <button
+            type="button"
+            onClick={() => void handleInvite("solo")}
+            className="shrink-0 whitespace-nowrap rounded border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 font-medium text-emerald-200 hover:bg-emerald-500/25"
+          >
+            <span aria-live="polite">
+              {copiedSource === "solo" ? "Copied!" : "Copy invite link"}
+            </span>
+          </button>
+        </div>
+      )}
       {failed ? (
         <div className="flex flex-1 items-center justify-center p-6 text-sm text-gray-400">
           This Room App is unavailable. The Room is still usable.

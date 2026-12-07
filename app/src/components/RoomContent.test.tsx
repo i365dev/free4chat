@@ -3181,6 +3181,104 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       expect(port.close).not.toHaveBeenCalled()
     })
 
+    it("shows the solo-human invite prompt in Stage and fullscreen, copies the clean URL, and hides when a second Human joins", async () => {
+      vi.stubEnv("NODE_ENV", "production")
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      Object.assign(navigator, { clipboard: { writeText } })
+      const agentParticipant = {
+        peerId: "agent-pi",
+        name: "Pi",
+        kind: "agent" as const,
+        room: "test-room",
+        muteState: false,
+      }
+      const secondHuman = {
+        peerId: "human-bob",
+        name: "Bob",
+        kind: "human" as const,
+        room: "test-room",
+        muteState: false,
+      }
+      mockUseSfuChatRoom.mockReturnValue({
+        ...baseHookReturn,
+        connectionStatus: "connected",
+        roomAppsEnabled: true,
+        participants: [localParticipant, agentParticipant],
+      })
+
+      const rendered = render(
+        <RoomContent
+          roomName="test-room"
+          nickName="Alice"
+          roomType="audio"
+          initialRoomAppId="test-app-1"
+          acquisitionPage="browser-games-with-friends"
+        />
+      )
+
+      await waitFor(() =>
+        expect(screen.getByTestId("stage-app-test-app-1")).toHaveAttribute(
+          "aria-pressed",
+          "true"
+        )
+      )
+      const host = slotHost("test-app-1")
+      const iframe = slotIframe("test-app-1")
+      const frameWindow = loadAppIframe(iframe)
+      const port = channels[0].port1
+      completeHandshake(frameWindow, "test-app-1", port)
+
+      // 1 Human + 1 Agent still shows the solo-Human invite strip in Stage.
+      const soloStrip = within(host).getByTestId("room-app-solo-invite")
+      expect(soloStrip).toHaveTextContent(
+        "Only you are in this Room — share the link to invite others"
+      )
+      vi.mocked(trackAnalyticsEvent).mockClear()
+      fireEvent.click(
+        within(soloStrip).getByRole("button", { name: "Copy invite link" })
+      )
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
+      const copiedUrl = writeText.mock.calls[0][0] as string
+      expect(copiedUrl).toBe(
+        `${window.location.origin}/room?id=test-room&app=test-app-1`
+      )
+      expect(copiedUrl).not.toContain("acquisitionPage")
+      expect(trackAnalyticsEvent).toHaveBeenLastCalledWith("InviteLinkCopied", {
+        surface: "room_app",
+        roomType: "audio",
+        app: "test-app-1",
+      })
+      expect(await within(soloStrip).findByText("Copied!")).toBeInTheDocument()
+
+      // Fullscreen Stage keeps the solo-Human invite strip visible.
+      fireEvent.click(within(host).getByRole("button", { name: "Fullscreen" }))
+      expect(host).toHaveAttribute("data-layout", "fullscreen")
+      expect(
+        within(host).getByTestId("room-app-solo-invite")
+      ).toBeInTheDocument()
+
+      // Joining a second Human hides the strip without remounting iframe or port.
+      mockUseSfuChatRoom.mockReturnValue({
+        ...baseHookReturn,
+        connectionStatus: "connected",
+        roomAppsEnabled: true,
+        participants: [localParticipant, agentParticipant, secondHuman],
+      })
+      rendered.rerender(
+        <RoomContent
+          roomName="test-room"
+          nickName="Alice"
+          roomType="audio"
+          initialRoomAppId="test-app-1"
+          acquisitionPage="browser-games-with-friends"
+        />
+      )
+      expect(within(host).queryByTestId("room-app-solo-invite")).toBeNull()
+      expect(slotIframe("test-app-1")).toBe(iframe)
+      expect(channels[0].port1).toBe(port)
+      expect(port.close).not.toHaveBeenCalled()
+    })
+
     it("opens a directly addressed Lab App and preserves screenshare in its invite", async () => {
       vi.stubEnv("NODE_ENV", "production")
       const writeText = vi.fn().mockResolvedValue(undefined)
