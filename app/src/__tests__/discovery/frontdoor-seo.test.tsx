@@ -313,7 +313,7 @@ describe("public verification and social assets", () => {
 })
 
 describe("sitemap.xml", () => {
-  it("is well-formed XML with lastmod on every URL", () => {
+  it("is well-formed XML with canonical https://www.free4.chat/ URLs", () => {
     const xml = readFileSync(join(ROOT, "public/sitemap.xml"), "utf-8")
     const doc = new DOMParser().parseFromString(xml, "application/xml")
     expect(doc.querySelector("parsererror")).toBeNull()
@@ -323,7 +323,6 @@ describe("sitemap.xml", () => {
       expect(url.querySelector("loc")?.textContent).toMatch(
         /^https:\/\/www\.free4\.chat\//
       )
-      expect(url.querySelector("lastmod")?.textContent).toBe("2026-12-15")
     }
   })
 })

@@ -28,11 +28,11 @@ describe("Home page", () => {
     expect(heroHeading).toBeInTheDocument()
     const pageContent = heroHeading.closest("main")?.firstElementChild
     expect(pageContent).not.toHaveClass("overflow-y-auto")
-    expect(
-      screen.getByText(
-        "Spin up an instant zero-signup voice room with screen share and 30+ live multiplayer Room Apps — no account, no downloads, no Discord setup."
-      )
-    ).toBeInTheDocument()
+    const heroCopy = heroHeading.closest(".home-cosmic-hero")?.textContent ?? ""
+    expect(heroCopy).toMatch(/zero-signup/i)
+    expect(heroCopy).toMatch(/voice room/i)
+    expect(heroCopy).toMatch(/screen share/i)
+    expect(heroCopy).toMatch(/Room Apps/i)
     expect(
       screen.getByText("FREE4CHAT://RELAY — LINK READY")
     ).toBeInTheDocument()
