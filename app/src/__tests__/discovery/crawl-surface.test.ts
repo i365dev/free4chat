@@ -62,6 +62,9 @@ describe("sitemap.xml", () => {
         "https://www.free4.chat/use-cases",
         "https://www.free4.chat/remote-agent",
         "https://www.free4.chat/temporary-chat-room",
+        "https://www.free4.chat/voice-chat",
+        "https://www.free4.chat/screen-share",
+        "https://www.free4.chat/developers",
         "https://www.free4.chat/agent-tasks",
         "https://www.free4.chat/ai-agent-room",
         "https://www.free4.chat/multi-agent-collaboration",
@@ -69,6 +72,16 @@ describe("sitemap.xml", () => {
         ...docsUrls,
       ])
     )
+  })
+
+  it("gives every sitemap URL an ISO lastmod date", () => {
+    const lastmods = [...sitemap.matchAll(/<lastmod>(.*?)<\/lastmod>/g)].map(
+      (m) => m[1]
+    )
+    expect(lastmods).toHaveLength(locs.length)
+    for (const lastmod of lastmods) {
+      expect(lastmod).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    }
   })
 
   it("leaves App discovery and its sitemap to the Lab control plane", () => {

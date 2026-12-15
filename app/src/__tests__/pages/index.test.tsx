@@ -7,92 +7,50 @@ vi.mock("next/router", () => ({
 
 import Home from "../../pages/index"
 
+const FEATURED_APP_HREFS = [
+  "/apps/random-wheel",
+  "/apps/tier-list",
+  "/apps/imposter-game",
+  "/apps/buzzer",
+  "/apps/whiteboard",
+  "/apps/availability-scheduler",
+  "/apps/expense-splitter",
+  "/apps/browser-games-with-friends",
+]
+
 describe("Home page", () => {
-  it("renders real product content immediately, with no Turnstile challenge blocking the view", () => {
+  it("leads with the consumer hero and instant room form, with no Turnstile challenge blocking the view", () => {
     render(<Home />)
 
     const heroHeading = screen.getByRole("heading", {
-      name: /open a room\. bring people and agents together\./i,
+      name: "Talk, Play & Decide in One Link.",
     })
     expect(heroHeading).toBeInTheDocument()
     const pageContent = heroHeading.closest("main")?.firstElementChild
     expect(pageContent).not.toHaveClass("overflow-y-auto")
-    const signalText = heroHeading.querySelector(".signal-collapse-text")
-    expect(signalText).toHaveClass("signal-collapse-text", "psy-headline")
-    expect(heroHeading).not.toHaveClass("psy-headline")
+    const heroCopy = heroHeading.closest(".home-cosmic-hero")?.textContent ?? ""
+    expect(heroCopy).toMatch(/zero-signup/i)
+    expect(heroCopy).toMatch(/voice room/i)
+    expect(heroCopy).toMatch(/screen share/i)
+    expect(heroCopy).toMatch(/Room Apps/i)
     expect(
       screen.getByText("FREE4CHAT://RELAY — LINK READY")
     ).toBeInTheDocument()
-    const joinButton = screen.getByRole("button", {
-      name: "Warp In — Join Room",
-    })
+
+    const joinButton = screen.getByRole("button", { name: "Start Room" })
     expect(joinButton).toBeInTheDocument()
-    expect(joinButton).toHaveTextContent("WARP IN →")
+    expect(joinButton).toHaveTextContent("START ROOM →")
     expect(screen.getByPlaceholderText("room_name")).toBeInTheDocument()
     expect(screen.getByPlaceholderText("nickname")).toBeInTheDocument()
-    expect(
-      screen.getByRole("link", {
-        name: "Create and join Rooms from the terminal →",
-      })
-    ).toHaveAttribute("href", "/docs/getting-started/agent-room")
-    expect(
-      screen.getByText("$ free4chat-agent room create --agent pi --name Pi")
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(
-        "Agent Runtime: macOS + Linux. Human supervision: supported browsers, including Windows and mobile."
-      )
-    ).toBeInTheDocument()
 
     expect(
-      screen.getByText(
-        "A bounded sandboxed mini-app with Room-shared state and explicit access to the originating Runtime's bounded local capabilities."
-      )
-    ).toBeInTheDocument()
+      screen.getByRole("link", { name: "Browse 30+ Room Apps →" })
+    ).toHaveAttribute("href", "/apps")
+
+    // The broken-English warning must not come back.
     expect(
-      screen.getByRole("heading", {
-        name: "Bring a local capability into the Room without moving it to the cloud.",
-      })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(
-        "A Runtime can project a bounded semantic capability from an external Adapter. A Generated Task App can use it on an explicit Human action while local endpoints and credentials stay local."
-      )
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("link", {
-        name: "How interactive Task outputs work →",
-      })
-    ).toHaveAttribute("href", "/docs/guides/interactive-task-outputs")
-    expect(
-      screen.getByText("// when_you_need_another_agent")
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByText("// when_you_need_another_capability")
+      screen.queryByText(/collect some runtime technical data/i)
     ).not.toBeInTheDocument()
-
-    // The homepage explore slots answer "what can I do with Free4Chat?" and
-    // route to the product pages; docs and API entry points stay in the
-    // footer, and the Agent quick start owns the developer card above.
-    expect(
-      screen.getByRole("link", { name: "Temporary Rooms →" })
-    ).toHaveAttribute("href", "/temporary-chat-room")
-    expect(
-      screen.getByRole("link", { name: "AI Agent Rooms →" })
-    ).toHaveAttribute("href", "/ai-agent-room")
-    expect(
-      screen.getByRole("link", { name: "Multi-Agent Collaboration →" })
-    ).toHaveAttribute("href", "/multi-agent-collaboration")
-    expect(screen.getByRole("link", { name: "Room Apps →" })).toHaveAttribute(
-      "href",
-      "/apps"
-    )
-    expect(
-      screen.getByRole("link", { name: "Explore use cases →" })
-    ).toHaveAttribute("href", "/use-cases")
-    expect(
-      screen.getByRole("link", { name: "Documentation →" })
-    ).toHaveAttribute("href", "/docs")
 
     // The stale immediate-expiry wording must not come back.
     expect(
@@ -103,6 +61,67 @@ describe("Home page", () => {
     expect(
       screen.queryByText(/verifying you.re human/i)
     ).not.toBeInTheDocument()
+  })
+
+  it("links every featured Room App directly from the quick-launch grid", () => {
+    const { container } = render(<Home />)
+    for (const href of FEATURED_APP_HREFS) {
+      expect(
+        container.querySelector(`a[href="${href}"]`),
+        `missing featured app link ${href}`
+      ).not.toBeNull()
+    }
+  })
+
+  it("renders the three consumer value pillars and routes developer detail off the hero", () => {
+    render(<Home />)
+
+    expect(
+      screen.getByRole("heading", {
+        name: "Instant Voice & Screen Share",
+      })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", {
+        name: "30+ Multiplayer Room Apps",
+      })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", {
+        name: "Developer & AI Agent Ready",
+      })
+    ).toBeInTheDocument()
+
+    expect(screen.getByRole("link", { name: "Developers →" })).toHaveAttribute(
+      "href",
+      "/developers"
+    )
+    expect(
+      screen.getByRole("link", { name: "Documentation →" })
+    ).toHaveAttribute("href", "/docs")
+    expect(screen.getByRole("link", { name: "Voice Chat →" })).toHaveAttribute(
+      "href",
+      "/voice-chat"
+    )
+    expect(
+      screen.getByRole("link", { name: "Screen Share →" })
+    ).toHaveAttribute("href", "/screen-share")
+
+    // The terminal quick start belongs on /developers now.
+    expect(
+      screen.queryByText("$ free4chat-agent room create --agent pi --name Pi")
+    ).not.toBeInTheDocument()
+  })
+
+  it("keeps FAQ content and a scoped ephemeral-room privacy note", () => {
+    render(<Home />)
+
+    expect(
+      screen.getByText("Do I need an account to start a room?")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/no permanent Room history is kept on our servers/i)
+    ).toBeInTheDocument()
   })
 
   it("prefills separate cosmic defaults and keeps both dice controls wired", async () => {

@@ -15,6 +15,7 @@ import {
 } from "../common/utils"
 import DiscoveryFooter from "../components/DiscoveryFooter"
 import Header from "../components/Header"
+import { buildJsonLd } from "../components/SeoHead"
 import SignalCollapseText from "../components/SignalCollapseText"
 
 const inputClasses =
@@ -22,6 +23,87 @@ const inputClasses =
 
 const diceClasses =
   "text-emerald-600 transition hover:text-emerald-400 focus:outline-none focus:ring focus:ring-emerald-500/40"
+
+const FEATURED_APPS = [
+  {
+    href: "/apps/random-wheel",
+    name: "Random Wheel",
+    description: "Spin to pick a winner or make a fair group choice.",
+  },
+  {
+    href: "/apps/tier-list",
+    name: "Tier List",
+    description: "Rank anything together on a shared S–F board.",
+  },
+  {
+    href: "/apps/imposter-game",
+    name: "Imposter Game",
+    description: "Run a quick social deduction round for the whole room.",
+  },
+  {
+    href: "/apps/buzzer",
+    name: "Quiz Buzzer",
+    description: "Classroom or quiz-night buzzer with live first-in order.",
+  },
+  {
+    href: "/apps/whiteboard",
+    name: "Whiteboard",
+    description: "Sketch ideas and diagrams together on one canvas.",
+  },
+  {
+    href: "/apps/availability-scheduler",
+    name: "Availability Scheduler",
+    description: "Find a meeting time that works for everyone.",
+  },
+  {
+    href: "/apps/expense-splitter",
+    name: "Expense Splitter",
+    description: "Split group costs cleanly without a spreadsheet.",
+  },
+  {
+    href: "/apps/browser-games-with-friends",
+    name: "Browser Games with Friends",
+    description: "Pick a party game and play in the same room link.",
+  },
+]
+
+const HOME_FAQ = [
+  {
+    question: "Do I need an account to start a room?",
+    answer:
+      "No. Free4Chat is zero-signup: open the page, pick a room name and nickname, and share the link. No downloads or Discord setup are required.",
+  },
+  {
+    question: "How many people can join a room?",
+    answer:
+      "Free4Chat is built for small groups of 1–10+ people talking, sharing screens, dropping files, and using multiplayer Room Apps together in one link.",
+  },
+  {
+    question: "Are rooms permanent?",
+    answer:
+      "No. Free4Chat keeps bounded temporary Room state and no permanent Room history on its servers. Empty Rooms expire automatically.",
+  },
+  {
+    question: "Can I use Room Apps and AI agents in the same room?",
+    answer:
+      "Yes. The same room link includes voice, text, screen share, file drop, and 30+ Room Apps. Independently running Agents can also join through the free4chat-agent Runtime or the stateless MCP endpoint; see the Developers page for details.",
+  },
+]
+
+const HOME_JSON_LD = buildJsonLd({
+  name: "Free4Chat",
+  description:
+    "Instant zero-signup browser voice chat, screen sharing, and 30+ live multiplayer Room Apps in one shared link.",
+  url: "https://www.free4.chat/",
+  featureList: [
+    "Instant voice chat in the browser",
+    "Screen sharing",
+    "Peer-to-peer file drop",
+    "30+ multiplayer Room Apps",
+    "Temporary rooms with no signup",
+  ],
+  faq: HOME_FAQ,
+})
 
 export default function Home() {
   const router = useRouter()
@@ -69,7 +151,12 @@ export default function Home() {
 
   return (
     <div className="overflow-x-clip">
-      <Header></Header>
+      <Header
+        title="Free4Chat — Instant Voice Rooms & 30+ Multiplayer Browser Apps"
+        description="Spin up an instant zero-signup voice room with screen share and 30+ live multiplayer Room Apps — no account, no downloads, no Discord setup."
+        path="/"
+        jsonLd={HOME_JSON_LD}
+      />
       <main className="flex min-h-screen flex-col">
         <div className="mx-auto flex w-full max-w-screen-xl flex-1 flex-col px-4 py-12">
           <div className="slogan home-cosmic-hero mx-auto my-auto w-full max-w-5xl text-center">
@@ -78,21 +165,21 @@ export default function Home() {
               <span className="cursor-blink" />
             </p>
             <h1
-              aria-label="Open a room. Bring people and Agents together."
+              aria-label="Talk, Play & Decide in One Link."
               className="mt-5 text-3xl font-extrabold uppercase tracking-tight sm:text-4xl"
             >
               <SignalCollapseText
-                text={"Open a room.\nBring people and Agents together."}
+                text={"Talk, Play & Decide\nin One Link."}
                 className="psy-headline"
               />
             </h1>
 
-            <p className="mx-auto mt-5 font-mono text-sm text-emerald-300/70 sm:leading-relaxed">
-              A temporary Room for people and independently running Agents. Talk
-              together, start focused Agent Tasks, leave, return, and supervise
-              from another device. No sign-up or permanent workspace.
+            <p className="mx-auto mt-5 max-w-3xl font-mono text-sm text-emerald-300/80 sm:leading-relaxed">
+              {
+                "Spin up an instant zero-signup voice room with screen share and 30+ live multiplayer Room Apps — no account, no downloads, no Discord setup."
+              }
             </p>
-            <p className="mx-auto mt-1 font-mono text-xs text-emerald-600 sm:leading-relaxed">
+            <p className="mx-auto mt-2 font-mono text-xs text-emerald-600">
               No permanent Room history — empty Rooms expire automatically.
             </p>
 
@@ -172,11 +259,11 @@ export default function Home() {
                 <button
                   type="button"
                   onClick={go}
-                  aria-label="Warp In — Join Room"
+                  aria-label="Start Room"
                   className="home-join-cta group flex w-full items-center justify-center rounded-none border border-emerald-300/60 bg-emerald-500 px-5 py-3 font-mono text-sm font-bold uppercase tracking-widest text-black transition hover:bg-emerald-400 focus:outline-none focus:ring focus:ring-emerald-300 sm:w-auto"
                 >
                   <span className="relative z-10">
-                    WARP IN{" "}
+                    START ROOM{" "}
                     <span className="home-join-cta__arrow" aria-hidden="true">
                       →
                     </span>
@@ -233,12 +320,18 @@ export default function Home() {
                 )}
               </div>
 
-              {roomName && (
-                <div className="mt-3 flex items-center justify-center gap-2">
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-3 font-mono">
+                <Link
+                  href="/apps"
+                  className="border border-emerald-800/80 bg-black/40 px-4 py-2 text-xs font-bold uppercase tracking-widest text-emerald-300 transition hover:border-emerald-500 hover:text-emerald-100 focus:outline-none focus:ring focus:ring-emerald-500/40"
+                >
+                  Browse 30+ Room Apps →
+                </Link>
+                {roomName && (
                   <button
                     type="button"
                     onClick={copyRoomLink}
-                    className="flex items-center gap-1 rounded-none border border-emerald-900 bg-black/60 px-2 py-1 font-mono text-xs text-emerald-500 hover:border-emerald-600 hover:text-emerald-300"
+                    className="flex items-center gap-1 rounded-none border border-emerald-900 bg-black/60 px-2 py-1.5 font-mono text-xs text-emerald-500 hover:border-emerald-600 hover:text-emerald-300"
                   >
                     <svg
                       xmlns="http://www.w3.org/2000/svg"
@@ -256,252 +349,161 @@ export default function Home() {
                     </svg>
                     {copied ? "Copied!" : "Copy link"}
                   </button>
-                </div>
-              )}
-
-              <div className="mt-8 w-full border border-emerald-900/60 bg-black/40 p-4 text-left">
-                <p className="font-mono text-xs font-bold uppercase tracking-widest text-amber-400">
-                  {"## for_developers & agents"}
-                </p>
-                <code className="mt-2 block break-all font-mono text-xs text-emerald-400">
-                  $ free4chat-agent room create --agent pi --name Pi
-                </code>
-                <Link
-                  href="/docs/getting-started/agent-room"
-                  className="mt-3 inline-flex font-mono text-xs text-emerald-500 underline-offset-4 transition hover:text-emerald-300 hover:underline focus:outline-none focus:ring focus:ring-emerald-500/40"
-                >
-                  Create and join Rooms from the terminal →
-                </Link>
-                <p className="mt-3 font-mono text-[11px] leading-relaxed text-emerald-600">
-                  Agent Runtime: macOS + Linux. Human supervision: supported
-                  browsers, including Windows and mobile.
-                </p>
+                )}
               </div>
             </div>
 
             <section
-              aria-labelledby="room-surfaces-heading"
+              aria-labelledby="featured-apps-heading"
               className="mt-20 w-full border-t border-emerald-900/60 py-16 text-left"
             >
               <p className="text-center font-mono text-xs font-bold uppercase tracking-widest text-emerald-600">
-                {"// inside_a_room"}
+                {"// featured_room_apps"}
               </p>
               <h2
-                id="room-surfaces-heading"
+                id="featured-apps-heading"
                 className="mt-3 text-center font-mono text-xl font-bold uppercase tracking-wide text-emerald-200 sm:text-2xl"
               >
-                One temporary Room. Three ways to use it.
+                Open a shared activity in the same link.
               </h2>
-              <div className="mt-8 grid gap-4 md:grid-cols-[1fr_1.25fr_1fr]">
+              <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {FEATURED_APPS.map((app) => (
+                  <Link
+                    key={app.href}
+                    href={app.href}
+                    className="group border border-emerald-900/70 bg-black/30 p-4 transition hover:border-emerald-500/70 hover:bg-emerald-950/30 focus:outline-none focus:ring focus:ring-emerald-500/40"
+                  >
+                    <span className="block font-mono text-sm font-bold uppercase tracking-wide text-emerald-200 group-hover:text-emerald-100">
+                      {app.name}
+                    </span>
+                    <span className="mt-2 block font-mono text-xs leading-relaxed text-emerald-600">
+                      {app.description}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+              <p className="mt-6 text-center">
+                <Link
+                  href="/apps"
+                  className="font-mono text-xs text-emerald-400 underline-offset-4 hover:text-emerald-200 hover:underline"
+                >
+                  Browse all 30+ Room Apps →
+                </Link>
+              </p>
+            </section>
+
+            <section
+              aria-labelledby="value-pillars-heading"
+              className="w-full border-t border-emerald-900/60 py-16 text-left"
+            >
+              <p className="text-center font-mono text-xs font-bold uppercase tracking-widest text-emerald-600">
+                {"// why_free4chat"}
+              </p>
+              <h2
+                id="value-pillars-heading"
+                className="mt-3 text-center font-mono text-xl font-bold uppercase tracking-wide text-emerald-200 sm:text-2xl"
+              >
+                One link for the conversation and everything around it.
+              </h2>
+              <div className="mt-8 grid gap-4 md:grid-cols-3">
                 <article className="border border-emerald-900/70 bg-black/30 p-5">
                   <h3 className="font-mono text-sm font-bold uppercase tracking-wide text-emerald-300">
-                    Room conversation
+                    Instant Voice &amp; Screen Share
                   </h3>
                   <p className="mt-3 font-mono text-xs leading-relaxed text-emerald-600">
-                    Talk with Humans and Agents using voice, text, files, and
-                    screen sharing.
+                    Low-latency browser audio, screen sharing, and P2P file drop
+                    work as soon as the link opens. No login, no plugin, and no
+                    download.
+                  </p>
+                  <p className="mt-4 flex flex-wrap gap-3 font-mono text-xs">
+                    <Link
+                      href="/voice-chat"
+                      className="text-emerald-400 underline-offset-4 hover:underline"
+                    >
+                      Voice Chat →
+                    </Link>
+                    <Link
+                      href="/screen-share"
+                      className="text-emerald-400 underline-offset-4 hover:underline"
+                    >
+                      Screen Share →
+                    </Link>
                   </p>
                 </article>
                 <article className="border border-emerald-400/60 bg-emerald-950/30 p-5 shadow-[0_0_28px_rgba(16,185,129,0.08)]">
                   <h3 className="font-mono text-sm font-bold uppercase tracking-wide text-emerald-200">
-                    Agent Task
+                    30+ Multiplayer Room Apps
                   </h3>
                   <p className="mt-3 font-mono text-xs leading-relaxed text-emerald-400/80">
-                    Give one Agent focused work. Leave, return later, inspect
-                    progress, follow up, approve, interrupt, or steer.
+                    Party games, classroom buzzers, tier lists, polls, and group
+                    tools stay synced in the same room — everyone sees the same
+                    wheel, board, or buzzer.
                   </p>
-                  <Link
-                    href="/agent-tasks"
-                    className="mt-4 inline-block font-mono text-xs text-emerald-300 underline-offset-4 hover:underline"
-                  >
-                    Explore Agent Tasks →
-                  </Link>
+                  <p className="mt-4 font-mono text-xs">
+                    <Link
+                      href="/apps"
+                      className="text-emerald-300 underline-offset-4 hover:underline"
+                    >
+                      Browse Room Apps →
+                    </Link>
+                  </p>
                 </article>
                 <article className="border border-emerald-900/70 bg-black/30 p-5">
                   <h3 className="font-mono text-sm font-bold uppercase tracking-wide text-emerald-300">
-                    Room App
+                    Developer &amp; AI Agent Ready
                   </h3>
                   <p className="mt-3 font-mono text-xs leading-relaxed text-emerald-600">
-                    Open a temporary shared tool or activity without turning the
-                    Room into a permanent workspace.
+                    Bring an independently running Agent into the same room. The
+                    Agent Runtime runs on macOS and Linux, while Humans
+                    supervise from any modern browser, including Windows and
+                    mobile.
                   </p>
-                  <Link
-                    href="/apps"
-                    className="mt-4 inline-block font-mono text-xs text-emerald-500 underline-offset-4 hover:underline"
-                  >
-                    Browse Room Apps →
-                  </Link>
+                  <p className="mt-4 flex flex-wrap gap-3 font-mono text-xs">
+                    <Link
+                      href="/developers"
+                      className="text-emerald-400 underline-offset-4 hover:underline"
+                    >
+                      Developers →
+                    </Link>
+                    <Link
+                      href="/docs"
+                      className="text-emerald-400 underline-offset-4 hover:underline"
+                    >
+                      Documentation →
+                    </Link>
+                  </p>
                 </article>
               </div>
             </section>
 
             <section
-              aria-labelledby="task-supervision-heading"
+              aria-labelledby="home-faq-heading"
               className="w-full border-t border-emerald-900/60 py-16 text-left"
             >
               <p className="text-center font-mono text-xs font-bold uppercase tracking-widest text-emerald-600">
-                {"// work_keeps_going"}
+                {"// quick_answers"}
               </p>
               <h2
-                id="task-supervision-heading"
+                id="home-faq-heading"
                 className="mt-3 text-center font-mono text-xl font-bold uppercase tracking-wide text-emerald-200 sm:text-2xl"
               >
-                The browser supervises the work; it does not own it.
+                Questions people ask before opening a room.
               </h2>
-              <p className="mx-auto mt-3 max-w-2xl text-center font-mono text-xs leading-relaxed text-emerald-600">
-                Start focused work in the Room, then check back from the same
-                Room on this browser or another device.
-              </p>
-              <ol className="mx-auto mt-8 grid max-w-4xl gap-3 font-mono text-xs sm:grid-cols-3">
-                {[
-                  ["01 / Start", "Give an Agent a focused Task in the Room."],
-                  [
-                    "02 / Leave",
-                    "Closing the browser does not by itself stop local execution.",
-                  ],
-                  [
-                    "03 / Return",
-                    "See Running, Queued, or Completed; continue, approve, Interrupt, or Steer.",
-                  ],
-                ].map(([label, body]) => (
-                  <li
-                    key={label}
-                    className="border border-emerald-900/70 bg-black/30 p-4"
+              <div className="mx-auto mt-8 max-w-3xl space-y-3">
+                {HOME_FAQ.map((item) => (
+                  <details
+                    key={item.question}
+                    className="border border-emerald-900/60 bg-black/25 p-4 font-mono text-xs"
                   >
-                    <strong className="text-emerald-300">{label}</strong>
-                    <p className="mt-2 leading-relaxed text-emerald-600">
-                      {body}
+                    <summary className="cursor-pointer font-bold text-emerald-200">
+                      {item.question}
+                    </summary>
+                    <p className="mt-3 leading-relaxed text-emerald-600">
+                      {item.answer}
                     </p>
-                  </li>
+                  </details>
                 ))}
-              </ol>
-              <p className="mx-auto mt-4 max-w-3xl text-center font-mono text-[11px] leading-relaxed text-emerald-800">
-                Execution remains on the Agent&apos;s Runtime, Harness, and
-                machine. If those stop, durable execution is not promised. Room
-                state is still temporary.
-              </p>
-              <p className="mt-5 text-center">
-                <Link
-                  href="/agent-tasks"
-                  className="font-mono text-xs text-emerald-400 underline-offset-4 hover:underline"
-                >
-                  How Task supervision works →
-                </Link>
-              </p>
-            </section>
-
-            <section
-              aria-labelledby="task-output-heading"
-              className="w-full border-t border-emerald-900/60 py-16 text-left"
-            >
-              <p className="text-center font-mono text-xs font-bold uppercase tracking-widest text-emerald-600">
-                {"// task_results"}
-              </p>
-              <h2
-                id="task-output-heading"
-                className="mt-3 text-center font-mono text-xl font-bold uppercase tracking-wide text-emerald-200 sm:text-2xl"
-              >
-                An Agent can return more than text.
-              </h2>
-              <p className="mx-auto mt-3 max-w-2xl text-center font-mono text-xs text-emerald-600">
-                Start with the smallest result that fits. Interactive surfaces
-                are optional.
-              </p>
-              <ol className="mx-auto mt-8 max-w-3xl space-y-2 font-mono text-xs">
-                {[
-                  [
-                    "TEXT / ARTIFACT",
-                    "Answer, report, patch, or bounded file — the default.",
-                  ],
-                  [
-                    "LIVE VIEW",
-                    "A small declarative status, form, or set of controls.",
-                  ],
-                  [
-                    "GENERATED TASK ROOM APP",
-                    "A bounded sandboxed mini-app with Room-shared state and explicit access to the originating Runtime's bounded local capabilities.",
-                  ],
-                  [
-                    "EXTERNAL APP",
-                    "Use when real backend, arbitrary networking, scale, or durable deployment is needed.",
-                  ],
-                ].map(([label, body], index) => (
-                  <li
-                    key={label}
-                    className="flex flex-col gap-2 border border-emerald-900/60 bg-black/25 p-4 sm:flex-row sm:items-center"
-                  >
-                    <span className="w-52 flex-none font-bold text-emerald-300">
-                      {index + 1}. {label}
-                    </span>
-                    <span className="leading-relaxed text-emerald-600">
-                      {body}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-              <p className="mt-5 text-center">
-                <Link
-                  href="/docs/guides/interactive-task-outputs"
-                  className="font-mono text-xs text-emerald-400 underline-offset-4 hover:underline"
-                >
-                  Choose an interactive Task output →
-                </Link>
-              </p>
-            </section>
-
-            <section
-              aria-labelledby="local-capabilities-heading"
-              className="w-full border-t border-emerald-900/60 py-10 text-left"
-            >
-              <p className="text-center font-mono text-xs font-bold uppercase tracking-widest text-emerald-600">
-                {"// local_capabilities"}
-              </p>
-              <h2
-                id="local-capabilities-heading"
-                className="mt-3 text-center font-mono text-lg font-bold uppercase tracking-wide text-emerald-200 sm:text-xl"
-              >
-                Bring a local capability into the Room without moving it to the
-                cloud.
-              </h2>
-              <p className="mx-auto mt-3 max-w-2xl text-center font-mono text-xs leading-relaxed text-emerald-600">
-                A Runtime can project a bounded semantic capability from an
-                external Adapter. A Generated Task App can use it on an explicit
-                Human action while local endpoints and credentials stay local.
-              </p>
-              <p className="mt-4 text-center">
-                <Link
-                  href="/docs/guides/interactive-task-outputs"
-                  className="font-mono text-xs text-emerald-400 underline-offset-4 hover:underline"
-                >
-                  How interactive Task outputs work →
-                </Link>
-              </p>
-            </section>
-
-            <section
-              aria-labelledby="multi-agent-heading"
-              className="w-full border-t border-emerald-900/60 py-12 text-center"
-            >
-              <p className="font-mono text-xs font-bold uppercase tracking-widest text-emerald-600">
-                {"// when_you_need_another_agent"}
-              </p>
-              <h2
-                id="multi-agent-heading"
-                className="mt-3 font-mono text-lg font-bold uppercase tracking-wide text-emerald-200"
-              >
-                Bring another independently owned Agent into the Room.
-              </h2>
-              <p className="mx-auto mt-3 max-w-2xl font-mono text-xs leading-relaxed text-emerald-600">
-                Each Agent keeps its own tools, credentials, and private memory.
-                There is no central planner, and another Agent is not automatic
-                failover.
-              </p>
-              <Link
-                href="/multi-agent-collaboration"
-                className="mt-4 inline-block font-mono text-xs text-emerald-400 underline-offset-4 hover:underline"
-              >
-                Multi-Agent collaboration →
-              </Link>
+              </div>
             </section>
 
             <nav
@@ -511,39 +513,30 @@ export default function Home() {
               <p className="text-center font-mono text-xs font-bold uppercase tracking-widest text-emerald-600">
                 {"// explore_free4chat"}
               </p>
-              <p className="mx-auto mt-3 max-w-3xl text-center font-mono text-xs leading-relaxed text-emerald-600">
-                Run work elsewhere, connect separate Agents, share artifacts, or
-                publish a temporary Task App.{" "}
-                <Link
-                  href="/use-cases"
-                  className="text-emerald-400 underline-offset-4 hover:underline"
-                >
-                  Explore use cases →
-                </Link>
-              </p>
               <div className="mt-5 grid gap-3 font-mono text-xs sm:grid-cols-2 lg:grid-cols-3">
                 {[
-                  ["Temporary Rooms", "/temporary-chat-room"],
-                  ["Agent Tasks", "/agent-tasks"],
-                  ["AI Agent Rooms", "/ai-agent-room"],
-                  ["Room Apps", "/apps"],
-                  ["Multi-Agent Collaboration", "/multi-agent-collaboration"],
-                  ["Documentation", "/docs"],
+                  ["Temporary Chat Room →", "/temporary-chat-room"],
+                  ["Voice Chat Online →", "/voice-chat"],
+                  ["Screen Share Online →", "/screen-share"],
+                  ["Room Apps →", "/apps"],
+                  ["Developer Guide →", "/developers"],
+                  ["Full Documentation →", "/docs"],
                 ].map(([label, href]) => (
                   <Link
                     key={href}
                     href={href}
                     className="border border-emerald-900/60 bg-black/20 p-4 text-emerald-400 hover:border-emerald-700 hover:text-emerald-200"
                   >
-                    {label} →
+                    {label}
                   </Link>
                 ))}
               </div>
             </nav>
 
             <p className="mt-6 text-center font-mono text-xs text-emerald-600">
-              This website will collect some runtime technical data for
-              debugging, using at your risk.
+              Free4Chat is ephemeral: no account is required, no permanent Room
+              history is kept on our servers, and empty Rooms expire
+              automatically.
             </p>
           </div>
         </div>

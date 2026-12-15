@@ -6,16 +6,22 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import DiscoveryFooter from "../../components/DiscoveryFooter"
 import AgentTasksPage from "../../pages/agent-tasks"
 import AiAgentRoomPage from "../../pages/ai-agent-room"
+import DevelopersPage from "../../pages/developers"
 import MultiAgentCollaborationPage from "../../pages/multi-agent-collaboration"
 import PrivacyPage from "../../pages/privacy"
 import RemoteAgentPage from "../../pages/remote-agent"
+import ScreenSharePage from "../../pages/screen-share"
 import TemporaryChatRoomPage from "../../pages/temporary-chat-room"
 import UseCasesPage from "../../pages/use-cases"
+import VoiceChatPage from "../../pages/voice-chat"
 
 const PAGES: Array<{ name: string; Component: () => ReactElement }> = [
   { name: "use-cases", Component: UseCasesPage },
   { name: "remote-agent", Component: RemoteAgentPage },
   { name: "temporary-chat-room", Component: TemporaryChatRoomPage },
+  { name: "voice-chat", Component: VoiceChatPage },
+  { name: "screen-share", Component: ScreenSharePage },
+  { name: "developers", Component: DevelopersPage },
   { name: "ai-agent-room", Component: AiAgentRoomPage },
   { name: "multi-agent-collaboration", Component: MultiAgentCollaborationPage },
   { name: "privacy", Component: PrivacyPage },

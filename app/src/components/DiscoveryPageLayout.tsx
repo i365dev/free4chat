@@ -3,6 +3,7 @@ import type { ReactNode } from "react"
 import Link from "next/link"
 
 import DiscoveryFooter from "./DiscoveryFooter"
+import { SiteNav } from "./Header"
 import SeoHead from "./SeoHead"
 import { trackAnalyticsEvent } from "../common/utils"
 
@@ -15,6 +16,8 @@ export interface DiscoveryPageLayoutProps {
   path: string
   /** Transitional route retained for compatibility but owned elsewhere. */
   indexable?: boolean
+  /** Valid schema.org JSON-LD graph serialized into application/ld+json. */
+  jsonLd?: Record<string, unknown> | Array<Record<string, unknown>>
   /** Bounded page identifier sent with the CTA click event — never room/user data. */
   ctaId: string
   h1: string
@@ -24,7 +27,7 @@ export interface DiscoveryPageLayoutProps {
     href: string
     label: string
     /** Small, static destination bucket — never a URL or user-provided value. */
-    analyticsTarget: "mcp-docs" | "bring-agent" | "github" | "docs"
+    analyticsTarget: "mcp-docs" | "bring-agent" | "github" | "docs" | "apps"
   }
   /** Optional action CTA for a page that creates a Room before navigation. */
   primaryCta?: {
@@ -38,6 +41,7 @@ export default function DiscoveryPageLayout({
   description,
   path,
   indexable,
+  jsonLd,
   ctaId,
   h1,
   children,
@@ -53,16 +57,12 @@ export default function DiscoveryPageLayout({
         description={description}
         path={path}
         indexable={indexable}
+        jsonLd={jsonLd}
       />
+      <SiteNav />
       <main className="flex-1 px-4 py-16">
         <div className="mx-auto max-w-3xl">
-          <Link
-            href="/"
-            className="text-sm text-emerald-500 hover:text-emerald-300"
-          >
-            ← Free4Chat
-          </Link>
-          <h1 className="mt-4 text-3xl font-extrabold uppercase tracking-tight text-emerald-200 sm:text-4xl">
+          <h1 className="text-3xl font-extrabold uppercase tracking-tight text-emerald-200 sm:text-4xl">
             {h1}
           </h1>
           <div className="prose prose-invert mt-6 max-w-none font-mono text-emerald-300/90 prose-headings:text-emerald-100 prose-a:text-emerald-400 prose-strong:text-emerald-50 prose-code:text-emerald-300 prose-code:before:content-none prose-code:after:content-none">
