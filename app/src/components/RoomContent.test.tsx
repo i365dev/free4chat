@@ -70,6 +70,8 @@ const TEST_ROOM_APP_CATALOG_RESPONSE = {
 interface RenderOptions {
   callback: (token: string) => void
   "error-callback": () => boolean | void
+  "before-interactive-callback": () => void
+  "after-interactive-callback": () => void
 }
 
 function installMockTurnstile() {
@@ -94,6 +96,8 @@ function installMockTurnstile() {
     reset,
     remove,
     fireSuccess: (token: string) => lastOptions?.callback(token),
+    fireBeforeInteractive: () => lastOptions?.["before-interactive-callback"](),
+    fireAfterInteractive: () => lastOptions?.["after-interactive-callback"](),
   }
 }
 
@@ -3235,7 +3239,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       )
       vi.mocked(trackAnalyticsEvent).mockClear()
       fireEvent.click(
-        within(soloStrip).getByRole("button", { name: "Copy invite link" })
+        within(soloStrip).getByRole("button", { name: "Copy Link" })
       )
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
       const copiedUrl = writeText.mock.calls[0][0] as string
@@ -3277,6 +3281,491 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       expect(slotIframe("test-app-1")).toBe(iframe)
       expect(channels[0].port1).toBe(port)
       expect(port.close).not.toHaveBeenCalled()
+    })
+
+    it("mounts a direct Room App optimistically while verifying and keeps it through verification failure", () => {
+      mockUseSfuChatRoom.mockReturnValue({
+        ...baseHookReturn,
+        connectionStatus: "verifying",
+        roomAppsEnabled: false,
+        participants: [],
+      })
+      const view = render(
+        <RoomContent
+          roomName="test-room"
+          nickName="Alice"
+          roomType="audio"
+          initialRoomAppId="test-app-1"
+        />
+      )
+
+      expect(screen.queryByText("Verifying…")).toBeNull()
+      expect(screen.queryByTestId("room-joining-warp")).toBeNull()
+      expect(
+        screen.getByTestId("room-app-connecting-banner")
+      ).toHaveTextContent("Connecting live voice & multiplayer sync...")
+      expect(screen.getByTestId("room-stage")).toHaveAttribute(
+        "data-stage-surface",
+        "content"
+      )
+      const host = screen.getByTestId("room-app-host")
+      const iframe = screen.getByTestId("room-app-iframe") as HTMLIFrameElement
+      expect(iframe).toHaveAttribute(
+        "src",
+        "https://room-apps.free4.chat/test-app-1"
+      )
+      expect(screen.getByTestId("room-app-solo-invite")).toBeInTheDocument()
+      expect(
+        screen.getByTestId("room-app-slot-test-app-1").className
+      ).not.toContain("hidden")
+
+      // Verification failure must not cover the local App with the full-screen
+      // guard; it becomes a compact inline verification bar instead.
+      mockUseSfuChatRoom.mockReturnValue({
+        ...baseHookReturn,
+        connectionStatus: "verification_failed",
+        roomAppsEnabled: false,
+        participants: [],
+        error: "Turnstile failed",
+      })
+      view.rerender(
+        <RoomContent
+          roomName="test-room"
+          nickName="Alice"
+          roomType="audio"
+          initialRoomAppId="test-app-1"
+        />
+      )
+      expect(screen.queryByTestId("live-verification-failed-guard")).toBeNull()
+      expect(screen.getByTestId("room-app-host")).toBe(host)
+      expect(screen.getByTestId("room-app-iframe")).toBe(iframe)
+      const bar = screen.getByTestId("room-app-inline-verification")
+      expect(bar).toHaveTextContent("Turnstile failed")
+      const turnstileMount = screen.getByTestId("turnstile-mount")
+      expect(turnstileMount.className).not.toContain("room-warp__turnstile")
+      expect(turnstileMount.className).not.toContain(
+        "room-live__turnstile--active"
+      )
+      expect(turnstileMount).toHaveStyle({
+        opacity: "1",
+        pointerEvents: "auto",
+      })
+      vi.mocked(baseHookReturn.retryVerification).mockClear()
+      fireEvent.click(
+        within(bar).getByRole("button", { name: "Retry verification" })
+      )
+      expect(baseHookReturn.retryVerification).toHaveBeenCalledTimes(1)
+
+      mockUseSfuChatRoom.mockReturnValue({
+        ...baseHookReturn,
+        connectionStatus: "connecting",
+        roomAppsEnabled: false,
+        participants: [],
+      })
+      view.rerender(
+        <RoomContent
+          roomName="test-room"
+          nickName="Alice"
+          roomType="audio"
+          initialRoomAppId="test-app-1"
+        />
+      )
+      expect(screen.queryByTestId("room-joining-warp")).toBeNull()
+      expect(
+        screen.getByTestId("room-app-connecting-banner")
+      ).toBeInTheDocument()
+      expect(screen.getByTestId("room-app-iframe")).toBe(iframe)
+    })
+
+    it("keeps the optimistic RoomAppHost, iframe, and MessagePort through connection and emits RoomAppMounted once", async () => {
+      vi.stubEnv("NODE_ENV", "production")
+      const analyticsSpy = vi.mocked(trackAnalyticsEvent)
+      analyticsSpy.mockClear()
+      mockUseSfuChatRoom.mockReturnValue({
+        ...baseHookReturn,
+        connectionStatus: "verifying",
+        roomAppsEnabled: false,
+        participants: [],
+      })
+      const view = render(
+        <RoomContent
+          roomName="test-room"
+          nickName="Alice"
+          roomType="audio"
+          initialRoomAppId="test-app-1"
+        />
+      )
+
+      const iframe = (await screen.findByTestId(
+        "room-app-iframe"
+      )) as HTMLIFrameElement
+      expect(screen.queryByText("Verifying…")).toBeNull()
+      const host = screen.getByTestId("room-app-host")
+      const frameWindow = loadAppIframe(iframe)
+      const port = channels[0].port1
+      completeHandshake(frameWindow, "test-app-1", port)
+      await waitFor(() =>
+        expect(analyticsSpy).toHaveBeenCalledWith("RoomAppMounted", {
+          app: "test-app-1",
+        })
+      )
+      expect(
+        analyticsSpy.mock.calls.filter(([event]) => event === "RoomAppMounted")
+      ).toHaveLength(1)
+
+      mockUseSfuChatRoom.mockReturnValue({
+        ...baseHookReturn,
+        connectionStatus: "connecting",
+        roomAppsEnabled: false,
+        participants: [],
+      })
+      view.rerender(
+        <RoomContent
+          roomName="test-room"
+          nickName="Alice"
+          roomType="audio"
+          initialRoomAppId="test-app-1"
+        />
+      )
+      expect(screen.queryByTestId("room-joining-warp")).toBeNull()
+      expect(screen.getByTestId("room-app-iframe")).toBe(iframe)
+
+      mockUseSfuChatRoom.mockReturnValue({
+        ...baseHookReturn,
+        connectionStatus: "connected",
+        roomAppsEnabled: true,
+        participants: [localParticipant],
+      })
+      view.rerender(
+        <RoomContent
+          roomName="test-room"
+          nickName="Alice"
+          roomType="audio"
+          initialRoomAppId="test-app-1"
+        />
+      )
+      expect(screen.queryByTestId("room-app-connecting-banner")).toBeNull()
+      expect(screen.getByTestId("room-app-host")).toBe(host)
+      expect(screen.getByTestId("room-app-iframe")).toBe(iframe)
+      expect(channels[0].port1).toBe(port)
+      expect(port.close).not.toHaveBeenCalled()
+      expect(
+        analyticsSpy.mock.calls.filter(([event]) => event === "RoomAppMounted")
+      ).toHaveLength(1)
+    })
+
+    it("shows the inline verification bar while Turnstile requires an interactive challenge", async () => {
+      mockUseSfuChatRoom.mockReturnValue({
+        ...baseHookReturn,
+        connectionStatus: "verifying",
+        roomAppsEnabled: false,
+        participants: [],
+      })
+      render(
+        <RoomContent
+          roomName="test-room"
+          nickName="Alice"
+          roomType="audio"
+          initialRoomAppId="test-app-1"
+        />
+      )
+      expect(screen.getByTestId("room-app-iframe")).toBeInTheDocument()
+      const hookOptions = mockUseSfuChatRoom.mock.calls.at(-1)?.[3] as {
+        getTurnstileToken: () => Promise<string>
+      }
+      let tokenPromise!: Promise<string>
+      act(() => {
+        tokenPromise = hookOptions.getTurnstileToken()
+      })
+      await waitFor(() => expect(mock.execute).toHaveBeenCalledTimes(1))
+      expect(
+        screen.getByTestId("room-app-connecting-banner")
+      ).toBeInTheDocument()
+
+      act(() => mock.fireBeforeInteractive())
+      const bar = screen.getByTestId("room-app-inline-verification")
+      expect(bar).toHaveTextContent(
+        "Verification required to sync live voice & multiplayer."
+      )
+      expect(
+        within(bar).queryByRole("button", { name: "Retry verification" })
+      ).toBeNull()
+      const turnstileMount = screen.getByTestId("turnstile-mount")
+      expect(turnstileMount.className).not.toContain("room-warp__turnstile")
+      expect(turnstileMount).toHaveStyle({
+        opacity: "1",
+        pointerEvents: "auto",
+      })
+
+      act(() => mock.fireAfterInteractive())
+      expect(screen.queryByTestId("room-app-inline-verification")).toBeNull()
+      expect(
+        screen.getByTestId("room-app-connecting-banner")
+      ).toBeInTheDocument()
+      act(() => mock.fireSuccess("interactive-token"))
+      await expect(tokenPromise).resolves.toBe("interactive-token")
+    })
+
+    it("shares a direct Room App invite with navigator.share and records InviteLinkCopied", async () => {
+      const share = vi.fn().mockResolvedValue(undefined)
+      Object.assign(navigator, { share })
+      try {
+        mockUseSfuChatRoom.mockReturnValue({
+          ...baseHookReturn,
+          connectionStatus: "connected",
+          roomAppsEnabled: true,
+          participants: [localParticipant],
+        })
+        render(
+          <RoomContent
+            roomName="test-room"
+            nickName="Alice"
+            roomType="audio"
+            initialRoomAppId="test-app-1"
+          />
+        )
+        await waitFor(() =>
+          expect(screen.getByTestId("stage-app-test-app-1")).toHaveAttribute(
+            "aria-pressed",
+            "true"
+          )
+        )
+        vi.mocked(trackAnalyticsEvent).mockClear()
+        const strip = screen.getByTestId("room-app-solo-invite")
+        fireEvent.click(
+          within(strip).getByRole("button", { name: "Share Invite" })
+        )
+        await waitFor(() => expect(share).toHaveBeenCalledTimes(1))
+        expect(share).toHaveBeenCalledWith({
+          title: "Test App 1",
+          text: "Join me in Test App 1 on Free4Chat",
+          url: `${window.location.origin}/room?id=test-room&app=test-app-1`,
+        })
+        expect(trackAnalyticsEvent).toHaveBeenCalledWith("InviteLinkCopied", {
+          surface: "room_app",
+          roomType: "audio",
+          app: "test-app-1",
+        })
+        expect(await within(strip).findByText("Shared!")).toBeInTheDocument()
+      } finally {
+        delete (navigator as { share?: unknown }).share
+      }
+    })
+
+    it("keeps the exact same Turnstile container DOM node through a cold production catalog load", async () => {
+      vi.stubEnv("NODE_ENV", "production")
+      setProductionRoomAppCatalog(EMPTY_ROOM_APP_CATALOG)
+      let resolveCatalog!: (catalog: typeof TEST_ROOM_APP_CATALOG) => void
+      const catalogPromise = new Promise<typeof TEST_ROOM_APP_CATALOG>(
+        (resolve) => {
+          resolveCatalog = resolve
+        }
+      )
+      const catalogLoader = vi
+        .spyOn(roomAppModule, "loadProductionRoomAppCatalog")
+        .mockReturnValue(catalogPromise)
+      mockUseSfuChatRoom.mockReturnValue({
+        ...baseHookReturn,
+        connectionStatus: "verifying",
+        roomAppsEnabled: false,
+        participants: [],
+      })
+
+      render(
+        <RoomContent
+          roomName="test-room"
+          nickName="Alice"
+          roomType="audio"
+          initialRoomAppId="test-app-1"
+        />
+      )
+
+      expect(catalogLoader).toHaveBeenCalledTimes(1)
+      expect(screen.queryByText("Verifying…")).toBeNull()
+      expect(screen.getByTestId("room-app-catalog-loading")).toBeInTheDocument()
+      const bar = screen.getByTestId("room-optimistic-app-bar")
+      const turnstileMount = screen.getByTestId("turnstile-mount")
+      expect(bar).toContainElement(turnstileMount)
+      expect(bar.className).not.toBe("contents")
+
+      const hookOptions = mockUseSfuChatRoom.mock.calls.at(-1)?.[3] as {
+        getTurnstileToken: () => Promise<string>
+      }
+      let tokenPromise!: Promise<string>
+      act(() => {
+        tokenPromise = hookOptions.getTurnstileToken()
+      })
+      await waitFor(() => expect(mock.execute).toHaveBeenCalledTimes(1))
+      expect(mock.render).toHaveBeenCalledWith(
+        turnstileMount,
+        expect.objectContaining({ action: "sfu-session" })
+      )
+
+      await act(async () => {
+        resolveCatalog(TEST_ROOM_APP_CATALOG)
+        await catalogPromise
+      })
+      expect(await screen.findByTestId("room-app-iframe")).toBeInTheDocument()
+      expect(screen.queryByTestId("room-app-catalog-loading")).toBeNull()
+      expect(screen.getByTestId("turnstile-mount")).toBe(turnstileMount)
+      expect(mock.remove).not.toHaveBeenCalled()
+      expect(mock.render).toHaveBeenCalledTimes(1)
+      act(() => mock.fireSuccess("cold-catalog-token"))
+      await expect(tokenPromise).resolves.toBe("cold-catalog-token")
+    })
+
+    it("falls back cleanly when a cold production catalog omits the direct App", async () => {
+      vi.stubEnv("NODE_ENV", "production")
+      setProductionRoomAppCatalog(EMPTY_ROOM_APP_CATALOG)
+      let resolveCatalog!: (catalog: typeof TEST_ROOM_APP_CATALOG) => void
+      const catalogPromise = new Promise<typeof TEST_ROOM_APP_CATALOG>(
+        (resolve) => {
+          resolveCatalog = resolve
+        }
+      )
+      vi.spyOn(roomAppModule, "loadProductionRoomAppCatalog").mockReturnValue(
+        catalogPromise
+      )
+      mockUseSfuChatRoom.mockReturnValue({
+        ...baseHookReturn,
+        connectionStatus: "verifying",
+        roomAppsEnabled: false,
+        participants: [],
+      })
+
+      render(
+        <RoomContent
+          roomName="test-room"
+          nickName="Alice"
+          roomType="audio"
+          initialRoomAppId="test-app-1"
+        />
+      )
+
+      expect(screen.getByTestId("room-app-catalog-loading")).toBeInTheDocument()
+      await act(async () => {
+        resolveCatalog(TEST_ROOM_APP_CATALOG.slice(1))
+        await catalogPromise
+      })
+      expect(await screen.findByText("Verifying…")).toBeInTheDocument()
+      expect(screen.queryByTestId("room-app-iframe")).toBeNull()
+      expect(screen.queryByTestId("room-app-catalog-loading")).toBeNull()
+    })
+
+    it("keeps the optimistic iframe mounted through connected-empty handoff and upgrades self.participantId in place", async () => {
+      vi.stubEnv("NODE_ENV", "production")
+      const analyticsSpy = vi.mocked(trackAnalyticsEvent)
+      analyticsSpy.mockClear()
+      const realSelfParticipant = {
+        peerId: LOCAL_PEER_ID,
+        name: "Alice",
+        kind: "human" as const,
+        room: "test-room",
+        muteState: false,
+      }
+      const preConnectHook = {
+        ...baseHookReturn,
+        localParticipantId: undefined,
+        getLocalRoomAuth: vi.fn(() => null),
+        connectionStatus: "connecting",
+        roomAppsEnabled: false,
+        participants: [],
+      }
+      mockUseSfuChatRoom.mockReturnValue(preConnectHook)
+      const view = render(
+        <RoomContent
+          roomName="test-room"
+          nickName="Alice"
+          roomType="audio"
+          initialRoomAppId="test-app-1"
+        />
+      )
+
+      const iframe = (await screen.findByTestId(
+        "room-app-iframe"
+      )) as HTMLIFrameElement
+      const frameWindow = loadAppIframe(iframe)
+      const port = channels[0].port1
+      completeHandshake(frameWindow, "test-app-1", port)
+      await waitFor(() =>
+        expect(analyticsSpy).toHaveBeenCalledWith("RoomAppMounted", {
+          app: "test-app-1",
+        })
+      )
+      const readyPosts = () =>
+        port.postMessage.mock.calls
+          .map(([message]) => message as Record<string, unknown>)
+          .filter((message) => message?.type === "ready")
+      expect(readyPosts()).toHaveLength(1)
+      expect(readyPosts()[0]).toEqual(
+        expect.objectContaining({
+          self: {
+            participantId: LOCAL_PEER_ID,
+            name: "Alice",
+            kind: "human",
+          },
+        })
+      )
+
+      // Step 2: WebSocket is connected 1 RTT before Room state populates
+      // participants and roomAppsEnabled.
+      mockUseSfuChatRoom.mockReturnValue({
+        ...preConnectHook,
+        connectionStatus: "connected",
+        roomAppsEnabled: false,
+        participants: [],
+      })
+      view.rerender(
+        <RoomContent
+          roomName="test-room"
+          nickName="Alice"
+          roomType="audio"
+          initialRoomAppId="test-app-1"
+        />
+      )
+      expect(screen.getByTestId("room-app-iframe")).toBe(iframe)
+      expect(slotHidden("test-app-1")).toBe(false)
+      expect(slot("test-app-1")).toHaveAttribute("aria-hidden", "false")
+      expect(port.close).not.toHaveBeenCalled()
+      expect(readyPosts()).toHaveLength(1)
+
+      // Step 3: authoritative Room state arrives with the canonical local
+      // participant id and Room Apps enabled.
+      mockUseSfuChatRoom.mockReturnValue({
+        ...preConnectHook,
+        localParticipantId: "p_real",
+        connectionStatus: "connected",
+        roomAppsEnabled: true,
+        participants: [realSelfParticipant],
+      })
+      view.rerender(
+        <RoomContent
+          roomName="test-room"
+          nickName="Alice"
+          roomType="audio"
+          initialRoomAppId="test-app-1"
+        />
+      )
+      await waitFor(() => expect(readyPosts()).toHaveLength(2))
+      expect(readyPosts()[1]).toEqual(
+        expect.objectContaining({
+          type: "ready",
+          protocolVersion: 1,
+          appInstanceId: roomAppInstanceId("test-room", "test-app-1"),
+          self: { participantId: "p_real", name: "Alice", kind: "human" },
+          participants: [
+            { participantId: "p_real", name: "Alice", kind: "human" },
+          ],
+        })
+      )
+      expect(screen.getByTestId("room-app-iframe")).toBe(iframe)
+      expect(slotHidden("test-app-1")).toBe(false)
+      expect(channels).toHaveLength(1)
+      expect(channels[0].port1).toBe(port)
+      expect(port.close).not.toHaveBeenCalled()
+      expect(
+        analyticsSpy.mock.calls.filter(([event]) => event === "RoomAppMounted")
+      ).toHaveLength(1)
     })
 
     it("opens a directly addressed Lab App and preserves screenshare in its invite", async () => {

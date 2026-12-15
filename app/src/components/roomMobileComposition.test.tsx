@@ -547,6 +547,42 @@ describe("RoomContent — narrow-screen composition", () => {
     expect(stage).toContainElement(host)
   })
 
+  it("opens the Room Stage directly for a 390px direct Room App and keeps the solo invite visible", () => {
+    window.innerWidth = PHONE_WIDTH
+    const tierList = {
+      id: "tier-list",
+      label: "Tier List",
+      url: "https://room-apps.free4.chat/tier-list",
+      origin: "https://room-apps.free4.chat",
+    }
+    setProductionRoomAppCatalog([...TEST_ROOM_APP_CATALOG, tierList])
+    mockUseSfuChatRoom.mockReturnValue({
+      ...baseHookReturn,
+      connectionStatus: "connected",
+      roomAppsEnabled: true,
+      participants: [localParticipant, piParticipant],
+    })
+    render(
+      <RoomContent
+        roomName="test-room"
+        nickName="Alice"
+        roomType="audio"
+        initialRoomAppId="tier-list"
+      />
+    )
+
+    const stage = screen.getByTestId("room-stage")
+    expect(classes(stage)).toContain("flex")
+    expect(classes(stage)).not.toContain("hidden")
+    expect(screen.getByTestId("room-mobile-sheet")).toContainElement(stage)
+    const host = screen.getByTestId("room-app-host")
+    expect(within(host).getByTestId("room-app-solo-invite")).toBeVisible()
+    expect(within(host).getByTestId("room-app-iframe")).toBeVisible()
+    expect(
+      classes(screen.getByTestId("room-app-slot-tier-list"))
+    ).not.toContain("hidden")
+  })
+
   it("shows the solo-human invite prompt inside the 390px phone sheet and copies the clean Room URL", async () => {
     window.innerWidth = PHONE_WIDTH
     const writeText = vi.fn().mockResolvedValue(undefined)
@@ -572,7 +608,7 @@ describe("RoomContent — narrow-screen composition", () => {
 
     vi.mocked(trackAnalyticsEvent).mockClear()
     fireEvent.click(
-      within(soloStrip).getByRole("button", { name: "Copy invite link" })
+      within(soloStrip).getByRole("button", { name: "Copy Link" })
     )
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
     expect(writeText).toHaveBeenLastCalledWith(

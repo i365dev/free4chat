@@ -92,10 +92,15 @@ interface Settlement {
 export function useTurnstile() {
   const containerRef = useRef<HTMLDivElement>(null)
   const widgetIdRef = useRef<string | null>(null)
+  const renderedContainerRef = useRef<HTMLDivElement | null>(null)
   const settlementRef = useRef<Settlement | null>(null)
   const pendingRef = useRef<Promise<string> | null>(null)
   const mountedRef = useRef(true)
   const [status, setStatus] = useState<TurnstileStatus>("idle")
+  // True while Cloudflare is showing an interactive challenge that the Human
+  // must see and click. The owning screen uses this to keep the widget
+  // container visible instead of hiding it off-screen.
+  const [interactive, setInteractive] = useState(false)
 
   // Tears down the actual Cloudflare-owned widget UI (which is not
   // guaranteed to live only inside our container element — Turnstile can
@@ -106,6 +111,7 @@ export function useTurnstile() {
     const ts = window.turnstile
     const widgetId = widgetIdRef.current
     widgetIdRef.current = null
+    renderedContainerRef.current = null
     if (widgetId && ts) {
       try {
         ts.remove(widgetId)
@@ -126,6 +132,7 @@ export function useTurnstile() {
       // by a retry (see requestToken()'s reset-before-execute comment).
       removeWidget()
       if (!mountedRef.current) return
+      setInteractive(false)
       if (error) {
         setStatus("error")
         settlement.reject(error)
@@ -148,7 +155,15 @@ export function useTurnstile() {
   }, [removeWidget])
 
   const ensureWidget = useCallback(async (): Promise<string> => {
-    if (widgetIdRef.current) return widgetIdRef.current
+    const existingContainer = containerRef.current
+    if (widgetIdRef.current) {
+      if (
+        existingContainer &&
+        renderedContainerRef.current === existingContainer
+      )
+        return widgetIdRef.current
+      removeWidget()
+    }
     setStatus("loading")
     await loadTurnstileScript()
     const ts = window.turnstile
@@ -162,8 +177,15 @@ export function useTurnstile() {
       action: TURNSTILE_ACTION,
       appearance: "interaction-only",
       execution: "execute",
-      retry: "never",
+      retry: "auto",
+      "retry-interval": 1500,
       "refresh-expired": "manual",
+      "before-interactive-callback": () => {
+        if (mountedRef.current) setInteractive(true)
+      },
+      "after-interactive-callback": () => {
+        if (mountedRef.current) setInteractive(false)
+      },
       callback: (token: string) => {
         roomLifecycleDiagnostics.recordTurnstileStage("turnstile_success")
         settle(token)
@@ -183,9 +205,44 @@ export function useTurnstile() {
       },
     })
     widgetIdRef.current = widgetId
+    renderedContainerRef.current = container
     roomLifecycleDiagnostics.recordTurnstileStage("turnstile_widget_rendered")
     return widgetId
-  }, [settle])
+  }, [removeWidget, settle])
+
+  // If React swaps the container DOM node while a widget exists, the old
+  // Cloudflare widget is orphaned. Tear it down and, for an in-flight
+  // requestToken(), render and execute a fresh widget in the new container so
+  // the pending promise settles instead of stranding pendingRef.
+  useEffect(() => {
+    const container = containerRef.current
+    const renderedContainer = renderedContainerRef.current
+    if (!widgetIdRef.current || renderedContainer === container) return
+    const hadSettlement = settlementRef.current !== null
+    removeWidget()
+    if (!container) {
+      if (hadSettlement)
+        settle(undefined, new Error("turnstile_container_changed"))
+      return
+    }
+    if (!hadSettlement) return
+    void (async () => {
+      try {
+        const widgetId = await ensureWidget()
+        const ts = window.turnstile
+        const activeContainer = containerRef.current
+        if (!ts || !activeContainer || !settlementRef.current) return
+        ts.reset(widgetId)
+        roomLifecycleDiagnostics.recordTurnstileStage("turnstile_execute")
+        ts.execute(activeContainer)
+      } catch (err) {
+        settle(
+          undefined,
+          err instanceof Error ? err : new Error("turnstile_container_changed")
+        )
+      }
+    })()
+  })
 
   /** Resolves with a freshly generated, single-use Turnstile token. */
   const requestToken = useCallback((): Promise<string> => {
@@ -222,5 +279,5 @@ export function useTurnstile() {
     return promise
   }, [ensureWidget])
 
-  return { containerRef, requestToken, status }
+  return { containerRef, requestToken, status, interactive }
 }

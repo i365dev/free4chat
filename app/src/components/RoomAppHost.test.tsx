@@ -1,6 +1,13 @@
 import type { ComponentProps } from "react"
 
-import { act, fireEvent, render, screen } from "@testing-library/react"
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import RoomAppHost from "./RoomAppHost"
@@ -1622,7 +1629,7 @@ describe("RoomAppHost App-instance transport lifetime", () => {
     expect(strip).toHaveTextContent(
       "Only you are in this Room — share the link to invite others"
     )
-    const copyButton = screen.getByRole("button", { name: "Copy invite link" })
+    const copyButton = screen.getByRole("button", { name: "Copy Link" })
     fireEvent.click(copyButton)
     expect(await screen.findByText("Copied!")).toBeInTheDocument()
     expect(onInvite).toHaveBeenCalledTimes(1)
@@ -1654,5 +1661,195 @@ describe("RoomAppHost App-instance transport lifetime", () => {
     expect(lastChannel!.port1).toBe(port)
     expect(port.close).not.toHaveBeenCalled()
     rendered.unmount()
+  })
+
+  it("shares the invite with navigator.share, ignores AbortError, and falls back on other share failures", async () => {
+    setProductionRoomAppCatalog([app])
+    const onInvite = vi.fn().mockResolvedValue(true)
+    const onInviteShared = vi.fn()
+    const share = vi.fn().mockResolvedValue(undefined)
+    Object.assign(navigator, { share })
+    const inviteUrl = "https://www.free4.chat/room?id=test-room&app=test-app"
+    const baseProps = {
+      app,
+      appInstanceId: "test-app:room",
+      self,
+      subscribe: () => () => undefined,
+      send: () => true,
+      subscribeUnicast: () => () => undefined,
+      subscribeUnicastResults: () => () => undefined,
+      sendUnicast: () => "sent" as const,
+      onClose: () => undefined,
+      onInvite,
+      onInviteShared,
+      inviteUrl,
+    }
+    try {
+      const rendered = render(
+        <RoomAppHost
+          {...baseProps}
+          participants={[self]}
+          isFullscreen={false}
+        />
+      )
+      const strip = screen.getByTestId("room-app-solo-invite")
+      fireEvent.click(
+        within(strip).getByRole("button", { name: "Share Invite" })
+      )
+      await waitFor(() =>
+        expect(share).toHaveBeenCalledWith({
+          title: app.label,
+          text: `Join me in ${app.label} on Free4Chat`,
+          url: inviteUrl,
+        })
+      )
+      expect(onInviteShared).toHaveBeenCalledTimes(1)
+      expect(onInvite).not.toHaveBeenCalled()
+      expect(await within(strip).findByText("Shared!")).toBeInTheDocument()
+
+      share.mockRejectedValueOnce(
+        Object.assign(new Error("cancelled"), { name: "AbortError" })
+      )
+      fireEvent.click(
+        within(strip).getByRole("button", { name: "Share Invite" })
+      )
+      await waitFor(() => expect(share).toHaveBeenCalledTimes(2))
+      expect(onInvite).not.toHaveBeenCalled()
+      expect(onInviteShared).toHaveBeenCalledTimes(1)
+
+      share.mockRejectedValueOnce(new Error("share target unavailable"))
+      fireEvent.click(
+        within(strip).getByRole("button", { name: "Share Invite" })
+      )
+      await waitFor(() => expect(onInvite).toHaveBeenCalledTimes(1))
+      expect(await within(strip).findByText("Copied!")).toBeInTheDocument()
+      rendered.unmount()
+    } finally {
+      delete (navigator as { share?: unknown }).share
+    }
+  })
+
+  it("re-posts ready on the existing port when self upgrades without reloading the iframe", async () => {
+    setProductionRoomAppCatalog([app])
+    vi.stubGlobal("MessageChannel", TestMessageChannel)
+    const onReady = vi.fn()
+    const baseProps = {
+      app,
+      appInstanceId: "test-app:room",
+      self,
+      subscribe: () => () => undefined,
+      send: () => true,
+      subscribeUnicast: () => () => undefined,
+      subscribeUnicastResults: () => () => undefined,
+      sendUnicast: () => "sent" as const,
+      onClose: () => undefined,
+      onReady,
+    }
+    const rendered = render(
+      <RoomAppHost {...baseProps} participants={[self]} isFullscreen={false} />
+    )
+    const iframe = screen.getByTestId("room-app-iframe") as HTMLIFrameElement
+    const frameWindow = { postMessage: vi.fn() }
+    Object.defineProperty(iframe, "contentWindow", { value: frameWindow })
+    fireEvent.load(iframe)
+    const bootstrap = frameWindow.postMessage.mock.calls[0][0]
+    const port = lastChannel!.port1
+    act(() => {
+      port.emit({
+        type: "ready",
+        appInstanceId: "test-app:room",
+        handshakeToken: bootstrap.handshakeToken,
+      })
+    })
+    expect(onReady).toHaveBeenCalledTimes(1)
+
+    const upgradedSelf: RoomAppParticipantProjection = {
+      participantId: "p_real",
+      name: "Alice",
+      kind: "human",
+    }
+    rendered.rerender(
+      <RoomAppHost
+        {...baseProps}
+        self={upgradedSelf}
+        participants={[upgradedSelf]}
+        isFullscreen={false}
+      />
+    )
+    await waitFor(() =>
+      expect(port.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "ready",
+          protocolVersion: 1,
+          appInstanceId: "test-app:room",
+          self: upgradedSelf,
+          participants: [upgradedSelf],
+        })
+      )
+    )
+    expect(screen.getByTestId("room-app-iframe")).toBe(iframe)
+    expect(lastChannel!.port1).toBe(port)
+    expect(port.close).not.toHaveBeenCalled()
+    expect(onReady).toHaveBeenCalledTimes(1)
+    rendered.unmount()
+  })
+
+  it("toggles a client-side QR popover on desktop and keeps QR off mobile", () => {
+    setProductionRoomAppCatalog([app])
+    const onInvite = vi.fn().mockResolvedValue(true)
+    const inviteUrl = "https://www.free4.chat/room?id=test-room&app=test-app"
+    const baseProps = {
+      app,
+      appInstanceId: "test-app:room",
+      self,
+      subscribe: () => () => undefined,
+      send: () => true,
+      subscribeUnicast: () => () => undefined,
+      subscribeUnicastResults: () => () => undefined,
+      sendUnicast: () => "sent" as const,
+      onClose: () => undefined,
+      onInvite,
+      inviteUrl,
+    }
+    const originalWidth = window.innerWidth
+    try {
+      window.innerWidth = 1024
+      const desktop = render(
+        <RoomAppHost
+          {...baseProps}
+          participants={[self]}
+          isFullscreen={false}
+        />
+      )
+      expect(screen.queryByTestId("room-app-invite-qr")).toBeNull()
+      fireEvent.click(screen.getByRole("button", { name: "QR" }))
+      const popover = screen.getByTestId("room-app-invite-qr")
+      expect(
+        within(popover).getByTestId("room-app-invite-qr-svg")
+      ).toBeInTheDocument()
+      const path = popover.querySelector("svg path")?.getAttribute("d") ?? ""
+      expect(path.length).toBeGreaterThan(100)
+      expect(popover.innerHTML).not.toMatch(/qrserver|googleapis|chart\./)
+      desktop.unmount()
+
+      window.innerWidth = 390
+      const mobile = render(
+        <RoomAppHost
+          {...baseProps}
+          participants={[self]}
+          isFullscreen={false}
+        />
+      )
+      expect(screen.queryByRole("button", { name: "QR" })).toBeNull()
+      expect(
+        screen.getByRole("button", { name: "Share Invite" })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: "Copy Link" })
+      ).toBeInTheDocument()
+      mobile.unmount()
+    } finally {
+      window.innerWidth = originalWidth
+    }
   })
 })

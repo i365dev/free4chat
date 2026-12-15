@@ -43,6 +43,7 @@ import {
   roomAppInstanceId,
   setProductionRoomAppCatalog,
   validateRoomAppDefinition,
+  type RoomAppParticipantProjection,
 } from "../common/roomApp"
 import { withAcquisitionPage } from "../common/roomAppAcquisition"
 import {
@@ -429,13 +430,21 @@ export default function RoomContent({
   // Core's Stage/Chat split breakpoint, also used to size the inline recent set
   // and to decide between the desktop popover and the phone-fitted launcher.
   const [isMd, setIsMd] = useState(false)
-  const [loadedRoomAppCatalog, setLoadedRoomAppCatalog] = useState(() =>
-    process.env.NODE_ENV !== "production" ? currentRoomAppCatalog() : null
-  )
+  const [loadedRoomAppCatalog, setLoadedRoomAppCatalog] = useState(() => {
+    const cached = currentRoomAppCatalog()
+    return cached.length > 0 ? cached : null
+  })
   const [roomAppCatalogLoaded, setRoomAppCatalogLoaded] = useState(
     () => process.env.NODE_ENV === "test"
   )
   const initialRoomAppLaunchAttemptedRef = useRef(false)
+  // Room Apps can mount optimistically before the SFU session is ready. Track
+  // whether the Room ever reported Apps enabled so a transient
+  // `connected + roomAppsEnabled=false` render during that handoff cannot tear
+  // down the already-mounted host, while a real stable disable still does.
+  const roomAppsEverEnabledRef = useRef(false)
+  // Exact-once telemetry per Room + App across optimistic-to-live upgrades.
+  const mountedRoomAppKeysRef = useRef<Set<string>>(new Set())
   // Host-owned coarse telemetry stays catalog-derived: any curated production
   // App reports at most one shared-session milestone per browser Room session.
   const sharedSessionTrackedAppIdsRef = useRef<Set<string>>(new Set())
@@ -489,6 +498,7 @@ export default function RoomContent({
     containerRef: turnstileContainerRef,
     requestToken,
     status: turnstileStatus,
+    interactive: turnstileInteractive = false,
   } = useTurnstile()
   const [diagnosticsCopyStatus, setDiagnosticsCopyStatus] = useState<
     "idle" | "copied" | "failed"
@@ -555,6 +565,7 @@ export default function RoomContent({
   } = useSfuChatRoom(roomName, nickName, roomType, {
     getTurnstileToken: requestToken,
   })
+  if (roomAppsEnabled) roomAppsEverEnabledRef.current = true
   useEffect(() => {
     if (connectionStatus === "verification_failed")
       roomLifecycleDiagnostics.markVerificationFailed()
@@ -739,19 +750,96 @@ export default function RoomContent({
   const roomAppSelf = roomAppParticipants.find(
     (participant) => participant.participantId === effectiveLocalParticipantId
   )
+  // A direct Room App is an explicit visual-entry intent. While the SFU
+  // session is still verifying/connecting (or verification failed) there may
+  // be no Room participant projection yet, so the App mounts optimistically
+  // with a bounded solo Human self and upgrades in place when the session
+  // becomes live. Ordinary rooms without a requested App keep the blocking
+  // verification/warp path.
+  const optimisticConnectionPhase =
+    connectionStatus === "verifying" ||
+    connectionStatus === "connecting" ||
+    connectionStatus === "verification_failed"
+  const requestedRoomAppId =
+    activeRoomAppId ??
+    (initialRoomAppLaunchAttemptedRef.current ? null : initialRoomAppId) ??
+    null
+  const requestedCuratedRoomApp = requestedRoomAppId
+    ? curatedRoomApps.find((app) => app.id === requestedRoomAppId)
+    : undefined
+  const optimisticAppPreview =
+    optimisticConnectionPhase && Boolean(requestedCuratedRoomApp)
+  const hasValidInitialRoomAppId = Boolean(
+    initialRoomAppId && /^[a-z0-9][a-z0-9-]{0,31}$/.test(initialRoomAppId)
+  )
+  // Cold direct entry: keep the Room shell and its Turnstile container mounted
+  // from Render 1 while _catalog.json is still resolving. A missing/invalid
+  // catalog entry then falls back cleanly once the catalog is authoritative.
+  const optimisticCatalogPending =
+    optimisticConnectionPhase &&
+    hasValidInitialRoomAppId &&
+    loadedRoomAppCatalog === null
+  const optimisticRoomAppShell =
+    optimisticAppPreview || optimisticCatalogPending
+  const optimisticSoloSelf =
+    useMemo<RoomAppParticipantProjection | null>(() => {
+      if (
+        roomAppSelf ||
+        connectionStatus === "failed" ||
+        (!requestedCuratedRoomApp && launchedRoomAppIds.length === 0)
+      )
+        return null
+      return {
+        participantId: effectiveLocalParticipantId ?? LOCAL_PEER_ID,
+        name: nickName,
+        kind: "human",
+      }
+    }, [
+      connectionStatus,
+      effectiveLocalParticipantId,
+      launchedRoomAppIds,
+      nickName,
+      requestedCuratedRoomApp,
+      roomAppSelf,
+    ])
+  const effectiveRoomAppSelf = roomAppSelf ?? optimisticSoloSelf ?? undefined
+  const roomAppHostParticipants =
+    roomAppParticipants.length === 0 && effectiveRoomAppSelf
+      ? [effectiveRoomAppSelf]
+      : roomAppParticipants
+  const activeCuratedRoomApp = activeRoomAppId
+    ? curatedRoomApps.find((app) => app.id === activeRoomAppId)
+    : undefined
+  // During the intermediate `connected + roomAppsEnabled=false` handoff (and
+  // while optimistic), the catalog remains authoritative for an already
+  // active/requested curated App so its host never unmounts or hides.
+  const keepCuratedAppWhileAppsDisabled =
+    optimisticRoomAppShell ||
+    (connectionStatus === "connected" && !roomAppsEnabled)
   // Hosts are mounted on first launch and then stay resident for this browser's
   // Room session: Stage navigation only changes which one is visible, so an App
   // never loses its iframe/MessagePort/App-local state to visual navigation.
   // Resident resolution uses the stable curated catalog, not the transient
-  // transport-readiness flag.
-  const residentRoomApps = useMemo(
-    () =>
-      launchedRoomAppIds.flatMap((id) => {
-        const app = curatedRoomApps.find((candidate) => candidate.id === id)
-        return app ? [app] : []
-      }),
-    [curatedRoomApps, launchedRoomAppIds]
-  )
+  // transport-readiness flag. A direct Room App is included on the same render
+  // the catalog resolves, then the launch effect records the same keyed slot.
+  const residentRoomApps = useMemo(() => {
+    const launched = launchedRoomAppIds.flatMap((id) => {
+      const app = curatedRoomApps.find((candidate) => candidate.id === id)
+      return app ? [app] : []
+    })
+    const fallback = keepCuratedAppWhileAppsDisabled
+      ? activeCuratedRoomApp ?? requestedCuratedRoomApp
+      : undefined
+    if (fallback && !launchedRoomAppIds.includes(fallback.id))
+      return [...launched, fallback]
+    return launched
+  }, [
+    activeCuratedRoomApp,
+    curatedRoomApps,
+    keepCuratedAppWhileAppsDisabled,
+    launchedRoomAppIds,
+    requestedCuratedRoomApp,
+  ])
   const humanParticipantCount = roomAppParticipants.filter(
     (participant) => participant.kind === "human"
   ).length
@@ -778,9 +866,20 @@ export default function RoomContent({
       ? { kind: "generated", id: activeGeneratedAppId }
       : null
 
+  const fallbackCuratedStageApp = keepCuratedAppWhileAppsDisabled
+    ? activeCuratedRoomApp ?? requestedCuratedRoomApp
+    : undefined
+  const effectiveStageOwner =
+    stageOwner ??
+    (fallbackCuratedStageApp
+      ? { kind: "curated" as const, id: fallbackCuratedStageApp.id }
+      : null)
+  const stageCuratedRoomApp = activeRoomApp ?? fallbackCuratedStageApp
   const visibleRoomApp =
-    stageOwner?.kind === "curated" && activeRoomApp && roomAppSelf
-      ? activeRoomApp
+    effectiveStageOwner?.kind === "curated" &&
+    stageCuratedRoomApp &&
+    effectiveRoomAppSelf
+      ? stageCuratedRoomApp
       : undefined
   // Focus mode is a Room layout state, not just a larger host. The resident
   // host remains in its Stage subtree; all surrounding Room UI is made inert
@@ -1215,6 +1314,7 @@ export default function RoomContent({
     // longer offers the entry. Unmounting the Room closes them as well.
     const stablyUnavailable =
       !roomAppsEnabled &&
+      roomAppsEverEnabledRef.current &&
       (connectionStatus === "connected" || connectionStatus === "failed")
     const hostIsGone = (id: string) =>
       stablyUnavailable || !curatedRoomApps.some((app) => app.id === id)
@@ -1436,10 +1536,18 @@ export default function RoomContent({
     if (
       initialRoomAppLaunchAttemptedRef.current ||
       !initialRoomAppId ||
-      !roomAppsEnabled ||
       !roomAppCatalogLoaded
     )
       return
+    // The catalog is authoritative and loads independently of the SFU
+    // session. A direct Room App mounts optimistically while the session is
+    // still verifying/connecting, then upgrades in place when Apps enable.
+    const canLaunch =
+      roomAppsEnabled ||
+      connectionStatus === "verifying" ||
+      connectionStatus === "connecting" ||
+      connectionStatus === "verification_failed"
+    if (!canLaunch) return
     if (!curatedRoomApps.some((app) => app.id === initialRoomAppId)) return
     initialRoomAppLaunchAttemptedRef.current = true
     launchRoomApp(initialRoomAppId)
@@ -1447,6 +1555,7 @@ export default function RoomContent({
     setActiveGeneratedAppId(null)
     setActiveRoomAppId(initialRoomAppId)
   }, [
+    connectionStatus,
     curatedRoomApps,
     initialRoomAppId,
     launchRoomApp,
@@ -1467,6 +1576,9 @@ export default function RoomContent({
       // unallowlisted id stay out of analytics without a second allowlist.
       const productionAppId = resolveProductionRoomAppId(appId)
       if (productionAppId) {
+        const mountedKey = `${roomName}:${productionAppId}`
+        if (mountedRoomAppKeysRef.current.has(mountedKey)) return
+        mountedRoomAppKeysRef.current.add(mountedKey)
         trackRoomScopedEvent(
           "RoomAppMounted",
           withAcquisitionPage(
@@ -1492,7 +1604,7 @@ export default function RoomContent({
         )
       )
     },
-    [trackRoomScopedEvent]
+    [roomName, trackRoomScopedEvent]
   )
 
   const handleRoomAppEngaged = useCallback(
@@ -2040,9 +2152,10 @@ export default function RoomContent({
       setIsMd(nextIsMd)
       if (!mobileSurfaceInitialized.current) {
         mobileSurfaceInitialized.current = true
-        // A direct Room App is an explicit visual-entry intent. Every ordinary
-        // phone Room starts people-first instead.
-        if (!nextIsMd && !initialRoomAppId) setMobileRoomSheetOpen(true)
+        // A direct Room App is an explicit visual-entry intent, and ordinary
+        // phone Rooms start people-first; both open the single participant/
+        // Stage panel immediately so the Stage is never hidden on a phone.
+        if (!nextIsMd) setMobileRoomSheetOpen(true)
       }
     }
     check()
@@ -2408,6 +2521,16 @@ export default function RoomContent({
     [sendPermissionResponse]
   )
 
+  const roomAppInviteUrl = (productionAppId: string): string | undefined => {
+    if (typeof window === "undefined") return undefined
+    return buildRoomInviteUrl({
+      origin: window.location.origin,
+      roomName,
+      roomType: resolvedRoomType,
+      appId: productionAppId,
+    })
+  }
+
   const copyInviteLink = async (appId?: string): Promise<boolean> => {
     if (typeof window === "undefined") return false
     const productionAppId =
@@ -2432,11 +2555,26 @@ export default function RoomContent({
     return true
   }
 
+  const trackRoomAppInviteShared = (productionAppId: string): void => {
+    trackAnalyticsEvent("InviteLinkCopied", {
+      surface: "room_app",
+      roomType: resolvedRoomType,
+      app: productionAppId,
+    })
+  }
+
   const copyRoomLink = async () => {
     if (!(await copyInviteLink())) return
     setRoomLinkCopied(true)
     setTimeout(() => setRoomLinkCopied(false), 2000)
   }
+
+  const showInlineVerification =
+    optimisticRoomAppShell &&
+    (connectionStatus === "verification_failed" || turnstileInteractive)
+  const showLiveTurnstileOverlay =
+    !optimisticRoomAppShell &&
+    (connectionStatus === "verifying" || turnstileInteractive)
 
   if (connectionStatus === "failed") {
     return (
@@ -2458,10 +2596,9 @@ export default function RoomContent({
   }
 
   if (
-    (connectionStatus === "verifying" ||
-      connectionStatus === "connecting" ||
-      connectionStatus === "verification_failed") &&
-    participants.length === 0
+    optimisticConnectionPhase &&
+    participants.length === 0 &&
+    !optimisticRoomAppShell
   ) {
     const isConnecting = connectionStatus === "connecting"
     const hasVerificationFailed = connectionStatus === "verification_failed"
@@ -2523,8 +2660,13 @@ export default function RoomContent({
             On the warp path it is hidden after verification has settled. */}
         <div
           ref={turnstileContainerRef}
-          className={isConnecting ? "room-warp__turnstile" : undefined}
+          className={
+            isConnecting && !turnstileInteractive
+              ? "room-warp__turnstile"
+              : undefined
+          }
           data-testid="turnstile-mount"
+          data-turnstile-interactive={turnstileInteractive ? "true" : undefined}
         />
       </main>
     )
@@ -2538,37 +2680,81 @@ export default function RoomContent({
       {/* A stale reconnect can request fresh Human verification while the
           canonical participant projection keeps this live Room mounted. Keep
           the same bounded mount visible and interactive only during the
-          verification challenge. */}
-      {connectionStatus === "verifying" && turnstileStatus !== "error" && (
-        <div
-          className="room-live__turnstile-preparing"
-          data-testid="live-turnstile-preparing"
-          role="status"
-          aria-live="polite"
-          style={{ pointerEvents: "none" }}
-        >
-          <span
-            aria-hidden="true"
-            className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white"
-          />
-          <span>Preparing verification…</span>
-        </div>
-      )}
+          verification challenge. A direct Room App instead keeps its Stage
+          usable and shows a compact inline verification bar. */}
+      {connectionStatus === "verifying" &&
+        turnstileStatus !== "error" &&
+        !optimisticRoomAppShell && (
+          <div
+            className="room-live__turnstile-preparing"
+            data-testid="live-turnstile-preparing"
+            role="status"
+            aria-live="polite"
+            style={{ pointerEvents: "none" }}
+          >
+            <span
+              aria-hidden="true"
+              className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white"
+            />
+            <span>Preparing verification…</span>
+          </div>
+        )}
       <div
-        ref={turnstileContainerRef}
+        data-testid="room-optimistic-app-bar"
         className={
-          connectionStatus === "verifying"
-            ? "room-live__turnstile--active"
-            : "room-warp__turnstile"
+          optimisticRoomAppShell
+            ? "flex flex-none flex-wrap items-center justify-center gap-2 border-b border-gray-800 bg-gray-950 px-3 py-1.5 text-xs text-gray-300"
+            : "contents"
         }
-        style={
-          connectionStatus === "verifying"
-            ? { opacity: 1, pointerEvents: "auto" }
-            : undefined
-        }
-        data-testid="turnstile-mount"
-        data-turnstile-status={turnstileStatus}
-      />
+      >
+        {optimisticRoomAppShell && showInlineVerification ? (
+          <div
+            data-testid="room-app-inline-verification"
+            className="flex flex-wrap items-center justify-center gap-2"
+          >
+            <span className="max-w-md text-center text-gray-300">
+              {connectionStatus === "verification_failed"
+                ? error || "We couldn't verify you're human. Please try again."
+                : "Verification required to sync live voice & multiplayer."}
+            </span>
+            {connectionStatus === "verification_failed" && (
+              <button
+                type="button"
+                onClick={retryVerification}
+                className="rounded border border-rose-500/50 bg-rose-600/80 px-2.5 py-1 font-medium text-white hover:bg-rose-500 focus:outline-none focus:ring focus:ring-yellow-400"
+              >
+                Retry verification
+              </button>
+            )}
+          </div>
+        ) : optimisticRoomAppShell ? (
+          <span
+            data-testid="room-app-connecting-banner"
+            role="status"
+            aria-live="polite"
+          >
+            Connecting live voice & multiplayer sync...
+          </span>
+        ) : null}
+        <div
+          ref={turnstileContainerRef}
+          className={
+            optimisticRoomAppShell
+              ? "flex items-center"
+              : showLiveTurnstileOverlay
+              ? "room-live__turnstile--active"
+              : "room-warp__turnstile"
+          }
+          style={
+            optimisticRoomAppShell || showLiveTurnstileOverlay
+              ? { opacity: 1, pointerEvents: "auto" }
+              : undefined
+          }
+          data-testid="turnstile-mount"
+          data-turnstile-status={turnstileStatus}
+          data-turnstile-interactive={turnstileInteractive ? "true" : undefined}
+        />
+      </div>
       {connectionStatus === "reconnecting" && (
         <div
           data-testid="room-reconnect-guard"
@@ -2600,40 +2786,41 @@ export default function RoomContent({
           </button>
         </div>
       )}
-      {connectionStatus === "verification_failed" && (
-        <div
-          data-testid="live-verification-failed-guard"
-          role="alert"
-          aria-live="assertive"
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-gray-950/95 px-4 text-center"
-        >
-          <p className="text-lg font-semibold text-gray-200">
-            Verification failed
-          </p>
-          <p className="max-w-sm text-sm text-gray-500">
-            {error || "We couldn't verify you're human. Please try again."}
-          </p>
-          <button
-            type="button"
-            onClick={retryVerification}
-            className="rounded-md bg-rose-600 px-6 py-2 text-sm font-medium text-white hover:bg-rose-500 focus:outline-none focus:ring focus:ring-yellow-400"
+      {connectionStatus === "verification_failed" &&
+        !optimisticRoomAppShell && (
+          <div
+            data-testid="live-verification-failed-guard"
+            role="alert"
+            aria-live="assertive"
+            className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-gray-950/95 px-4 text-center"
           >
-            Try again
-          </button>
-          <button
-            type="button"
-            onClick={() => void copyLifecycleDiagnostics()}
-            className="text-xs text-gray-500 underline underline-offset-4 hover:text-gray-300 focus:outline-none focus:ring focus:ring-yellow-400"
-            aria-live="polite"
-          >
-            {diagnosticsCopyStatus === "copied"
-              ? "Copied"
-              : diagnosticsCopyStatus === "failed"
-              ? "Copy failed"
-              : "Copy diagnostics"}
-          </button>
-        </div>
-      )}
+            <p className="text-lg font-semibold text-gray-200">
+              Verification failed
+            </p>
+            <p className="max-w-sm text-sm text-gray-500">
+              {error || "We couldn't verify you're human. Please try again."}
+            </p>
+            <button
+              type="button"
+              onClick={retryVerification}
+              className="rounded-md bg-rose-600 px-6 py-2 text-sm font-medium text-white hover:bg-rose-500 focus:outline-none focus:ring focus:ring-yellow-400"
+            >
+              Try again
+            </button>
+            <button
+              type="button"
+              onClick={() => void copyLifecycleDiagnostics()}
+              className="text-xs text-gray-500 underline underline-offset-4 hover:text-gray-300 focus:outline-none focus:ring focus:ring-yellow-400"
+              aria-live="polite"
+            >
+              {diagnosticsCopyStatus === "copied"
+                ? "Copied"
+                : diagnosticsCopyStatus === "failed"
+                ? "Copy failed"
+                : "Copy diagnostics"}
+            </button>
+          </div>
+        )}
 
       <header
         className={`room-header ${
@@ -3204,7 +3391,7 @@ export default function RoomContent({
                     </div>
                   )
                 })}
-              {roomAppSelf &&
+              {effectiveRoomAppSelf &&
                 residentRoomApps.map((app) => {
                   const productionAppId = resolveProductionRoomAppId(app.id)
                   const isFullscreen =
@@ -3225,8 +3412,8 @@ export default function RoomContent({
                       <RoomAppHost
                         app={app}
                         appInstanceId={roomAppInstanceId(roomName, app.id)}
-                        self={roomAppSelf}
-                        participants={roomAppParticipants}
+                        self={effectiveRoomAppSelf}
+                        participants={roomAppHostParticipants}
                         subscribe={subscribeRoomAppMessages}
                         send={sendRoomAppMessage}
                         onReady={handleRoomAppReady}
@@ -3247,6 +3434,16 @@ export default function RoomContent({
                         onInvite={
                           productionAppId
                             ? () => copyInviteLink(productionAppId)
+                            : undefined
+                        }
+                        inviteUrl={
+                          productionAppId
+                            ? roomAppInviteUrl(productionAppId)
+                            : undefined
+                        }
+                        onInviteShared={
+                          productionAppId
+                            ? () => trackRoomAppInviteShared(productionAppId)
                             : undefined
                         }
                         onClose={() => hideRoomApp(app.id)}
@@ -3276,8 +3473,23 @@ export default function RoomContent({
                   />
                 </div>
               )}
+              {optimisticCatalogPending && (
+                <div
+                  data-testid="room-app-catalog-loading"
+                  role="status"
+                  aria-live="polite"
+                  className="flex min-h-0 flex-1 items-center justify-center gap-2 text-sm text-gray-400"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="h-4 w-4 animate-spin rounded-full border-2 border-gray-700 border-t-emerald-400"
+                  />
+                  <span>Loading Room App…</span>
+                </div>
+              )}
               {!stageAppVisible &&
                 !isStageAppFullscreen &&
+                !optimisticCatalogPending &&
                 (activeScreenShares.length > 0 ? (
                   <>
                     <div
