@@ -156,6 +156,25 @@ describe("SeoHead social card and JSON-LD", () => {
     )
     expect(types).toEqual(["WebApplication", "FAQPage"])
   })
+
+  it("escapes angle brackets in serialized JSON-LD so payloads cannot close the script tag", () => {
+    const payload = "</script><script>alert(1)</script>"
+    const { container } = render(
+      <SeoHead
+        title="Escaping test | Free4Chat"
+        description="Escaping test."
+        path="/"
+        jsonLd={{ "@context": "https://schema.org", description: payload }}
+      />
+    )
+
+    const script = container.querySelector('script[type="application/ld+json"]')
+    const serialized = script?.textContent ?? ""
+    expect(serialized).not.toContain("</script>")
+    expect(serialized).toContain("\\u003c")
+    expect(serialized).toContain("\\u003e")
+    expect(JSON.parse(serialized).description).toBe(payload)
+  })
 })
 
 describe("Consumer discovery pages", () => {
@@ -271,6 +290,25 @@ describe("Consumer discovery pages", () => {
       }
       unmount()
     }
+  })
+})
+
+describe("public verification and social assets", () => {
+  it("publishes the exact root IndexNow verification key", () => {
+    expect(
+      readFileSync(
+        join(ROOT, "public/free4chat-apps-indexnow-2026.txt"),
+        "utf-8"
+      )
+    ).toBe("free4chat-apps-indexnow-2026")
+  })
+
+  it("ships a 1200x630 og-card PNG under 100 KB", () => {
+    const png = readFileSync(join(ROOT, "public/og-card.png"))
+    expect(png.subarray(1, 4).toString("ascii")).toBe("PNG")
+    expect(png.readUInt32BE(16)).toBe(1200)
+    expect(png.readUInt32BE(20)).toBe(630)
+    expect(png.length).toBeLessThan(100 * 1024)
   })
 })
 
