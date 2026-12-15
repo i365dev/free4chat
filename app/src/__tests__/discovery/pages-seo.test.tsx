@@ -27,33 +27,42 @@ vi.mock("../../components/DiscoveryPageLayout", () => ({
     />
   ),
 }))
-vi.mock("../../components/SeoHead", () => ({
-  default: (props: {
-    title: string
-    description: string
-    path: string
-    indexable?: boolean
-  }) => (
-    <div
-      data-testid="seo-stub"
-      data-title={props.title}
-      data-description={props.description}
-      data-path={props.path}
-      data-indexable={props.indexable ?? true}
-    />
-  ),
-}))
+vi.mock("../../components/SeoHead", async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import("../../components/SeoHead")
+  >()
+  return {
+    ...actual,
+    default: (props: {
+      title: string
+      description: string
+      path: string
+      indexable?: boolean
+    }) => (
+      <div
+        data-testid="seo-stub"
+        data-title={props.title}
+        data-description={props.description}
+        data-path={props.path}
+        data-indexable={props.indexable ?? true}
+      />
+    ),
+  }
+})
 vi.mock("next/router", () => ({
   useRouter: () => ({ push: vi.fn() }),
 }))
 
 import AgentTasksPage from "../../pages/agent-tasks"
 import AiAgentRoomPage from "../../pages/ai-agent-room"
+import DevelopersPage from "../../pages/developers"
 import MultiAgentCollaborationPage from "../../pages/multi-agent-collaboration"
 import PrivacyPage from "../../pages/privacy"
 import RemoteAgentPage from "../../pages/remote-agent"
+import ScreenSharePage from "../../pages/screen-share"
 import TemporaryChatRoomPage from "../../pages/temporary-chat-room"
 import UseCasesPage from "../../pages/use-cases"
+import VoiceChatPage from "../../pages/voice-chat"
 
 const PAGES: Array<{
   name: string
@@ -71,6 +80,9 @@ const PAGES: Array<{
     Component: TemporaryChatRoomPage,
     path: "/temporary-chat-room",
   },
+  { name: "voice-chat", Component: VoiceChatPage, path: "/voice-chat" },
+  { name: "screen-share", Component: ScreenSharePage, path: "/screen-share" },
+  { name: "developers", Component: DevelopersPage, path: "/developers" },
   { name: "ai-agent-room", Component: AiAgentRoomPage, path: "/ai-agent-room" },
   { name: "agent-tasks", Component: AgentTasksPage, path: "/agent-tasks" },
   {

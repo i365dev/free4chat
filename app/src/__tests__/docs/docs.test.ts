@@ -170,43 +170,93 @@ describe("docs static generation", () => {
 
 describe("llms.txt", () => {
   const llms = readFileSync(join(ROOT, "public/llms.txt"), "utf-8")
+  const urls = [...llms.matchAll(/https?:\/\/[^\s)]+/g)].map((m) => m[0])
 
-  it("identifies Free4Chat with the canonical sentence", () => {
+  it("identifies Free4Chat with the primary consumer product sentence and the canonical Room sentence", () => {
+    expect(llms).toContain(
+      "Free4Chat is a free, zero-signup browser voice chat, screen sharing, and multiplayer Room App platform where 1–10+ people talk and use interactive apps together in one shared link."
+    )
     expect(llms).toContain(
       "Free4Chat is a temporary Room where people and independently running Agents can talk, work, and share bounded context."
     )
   })
 
-  it("links the docs, the full corpus, the MCP reference, the machine contracts, and the repository", () => {
+  it("uses canonical https://www.free4.chat/ URLs everywhere", () => {
+    expect(urls.length).toBeGreaterThan(0)
+    for (const url of urls) {
+      expect(url.startsWith(`${SITE_ORIGIN}/`), url).toBe(true)
+    }
+  })
+
+  it("links the core consumer pages, the developer pages, the full corpus, and the machine contracts", () => {
     for (const link of [
+      `${SITE_ORIGIN}/`,
+      `${SITE_ORIGIN}/temporary-chat-room`,
+      `${SITE_ORIGIN}/voice-chat`,
+      `${SITE_ORIGIN}/screen-share`,
+      `${SITE_ORIGIN}/apps`,
+      `${SITE_ORIGIN}/apps/browser-games-with-friends`,
+      `${SITE_ORIGIN}/developers`,
       `${SITE_ORIGIN}/docs`,
       `${SITE_ORIGIN}/llms-full.txt`,
       `${SITE_ORIGIN}/docs/reference/mcp`,
       `${SITE_ORIGIN}/agent.md`,
       `${SITE_ORIGIN}/speech.md`,
-      "https://github.com/i365dev/free4chat",
     ]) {
       expect(llms).toContain(`(${link})`)
     }
   })
 
-  it("points Agents to the Lab-owned Room App discovery and live catalog without duplicating App metadata", () => {
-    expect(llms).toContain("## Shared Room Apps")
+  it("is a dual-layer guide covering all 30 Room Apps and high-intent landings", () => {
     expect(llms).toContain(
-      "lightweight shared activities that run inside temporary Free4Chat Rooms"
+      "## Section 1 — Primary Product: Consumer & Team Rooms"
     )
-    const section =
-      llms.split("## Shared Room Apps\n")[1]?.split("\n## ")[0] ?? ""
-    for (const link of [
-      `${SITE_ORIGIN}/apps`,
-      `${SITE_ORIGIN}/apps-sitemap.xml`,
-      "https://room-apps.free4.chat/_catalog.json",
-    ]) {
-      expect(section).toContain(`(${link})`)
+    expect(llms).toContain("## Section 2 — Developer & BYO Agent Protocol")
+    const appPaths = [
+      "whiteboard",
+      "typing-race",
+      "draw-and-guess",
+      "pomodoro",
+      "bingo",
+      "planning-poker",
+      "random-wheel",
+      "meeting-timer",
+      "shared-pad",
+      "live-qa",
+      "retro",
+      "undercover",
+      "tier-list",
+      "bracket",
+      "buzzer",
+      "random-teams",
+      "live-poll",
+      "arena-shooter",
+      "icebreakers",
+      "live-word-cloud",
+      "code-workspace",
+      "squaretato",
+      "availability",
+      "shared-mermaid",
+      "wiki-race",
+      "expense",
+      "temporary-kanban",
+      "chess",
+      "trip-planner",
+      "beat-machine",
+    ]
+    for (const app of appPaths) {
+      expect(llms).toContain(`(${SITE_ORIGIN}/apps/${app})`)
     }
-    expect(section).not.toMatch(
-      /whiteboard|typing-race|draw-and-guess|pomodoro|bingo|planning-poker|random-wheel|meeting-timer|shared-pad|live-qa/i
-    )
+    for (const landing of [
+      "imposter-game",
+      "classroom-buzzer",
+      "availability-scheduler",
+      "expense-splitter",
+      "chess-with-friends",
+      "collaborative-beat-maker",
+    ]) {
+      expect(llms).toContain(`(${SITE_ORIGIN}/apps/${landing})`)
+    }
   })
 
   it("links every docs navigation page", () => {
@@ -218,37 +268,37 @@ describe("llms.txt", () => {
 
 describe("llms-full.txt", () => {
   const corpus = readFileSync(join(ROOT, "public/llms-full.txt"), "utf-8")
+  const urls = [...corpus.matchAll(/https?:\/\/[^\s)]+/g)].map((m) => m[0])
 
-  it("contains every English docs page with its canonical URL and source path", () => {
-    for (const page of pages) {
-      const url = `${SITE_ORIGIN}${docsPathFromSlug(page.slug)}`
-      expect(corpus).toContain(`Canonical URL: ${url}`)
-      expect(corpus).toContain(
-        `Source: docs/en/${page.slug === "" ? "index" : page.slug}.md`
-      )
+  it("is the expanded dual-layer guide with canonical https://www.free4.chat/ URLs", () => {
+    expect(corpus).toContain(
+      "## Section 1 — Primary Product: Consumer & Team Rooms"
+    )
+    expect(corpus).toContain("## Section 2 — Developer & BYO Agent Protocol")
+    expect(urls.length).toBeGreaterThan(0)
+    for (const url of urls) {
+      expect(url.startsWith(`${SITE_ORIGIN}/`), url).toBe(true)
     }
   })
 
-  it("embeds the full current content of every source Markdown file", () => {
+  it("links every English docs page and the machine contracts", () => {
     for (const page of pages) {
-      const file =
-        page.slug === "" ? "docs/en/index.md" : `docs/en/${page.slug}.md`
-      const content = readFileSync(join(ROOT, "..", file), "utf-8").replace(
-        /\n+$/,
-        "\n"
-      )
-      expect(corpus).toContain(content)
+      expect(corpus).toContain(`(${SITE_ORIGIN}${docsPathFromSlug(page.slug)})`)
     }
+    expect(corpus).toContain(`(${SITE_ORIGIN}/agent.md)`)
+    expect(corpus).toContain(`(${SITE_ORIGIN}/speech.md)`)
   })
 
-  it("embeds the canonical agent.md and speech.md machine contracts in full", () => {
-    for (const contract of ["app/public/agent.md", "app/public/speech.md"]) {
-      const content = readFileSync(join(ROOT, "..", contract), "utf-8")
-      expect(corpus).toContain(
-        `Canonical URL: ${SITE_ORIGIN}/${contract.replace("app/public/", "")}`
-      )
-      expect(corpus).toContain(`Source: ${contract}`)
-      expect(corpus).toContain(content.replace(/\n+$/, "\n"))
+  it("preserves the developer protocol pointers and CLI commands", () => {
+    for (const needle of [
+      "free4chat-agent room create --agent pi --name Pi",
+      "free4chat-agent room join <room-id> --agent codex --name Codex",
+      "https://www.free4.chat/mcp",
+      "ACP",
+      "MCP",
+      "Runtime and Harness",
+    ]) {
+      expect(corpus).toContain(needle)
     }
   })
 })

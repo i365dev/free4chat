@@ -10,6 +10,8 @@ const GROUPS: Array<{
       { href: "/use-cases", label: "Use cases" },
       { href: "/remote-agent", label: "Remote Agent" },
       { href: "/temporary-chat-room", label: "Temporary rooms" },
+      { href: "/voice-chat", label: "Voice Chat" },
+      { href: "/screen-share", label: "Screen Share" },
       { href: "/agent-tasks", label: "Agent Tasks" },
       { href: "/ai-agent-room", label: "AI Agent rooms" },
       {
@@ -22,6 +24,7 @@ const GROUPS: Array<{
   {
     heading: "Developers",
     links: [
+      { href: "/developers", label: "Developers" },
       { href: "/docs", label: "Documentation" },
       { href: "/docs/reference/mcp", label: "MCP Room API" },
       { href: "https://github.com/i365dev/free4chat", label: "GitHub" },
