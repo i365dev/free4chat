@@ -7,6 +7,7 @@ import {
   projectRoomAppParticipants,
   serializedRoomAppBytes,
   validateRoomAppDefinition,
+  type RoomAppClientMessage,
   type RoomAppDefinition,
   type RoomAppHostMessage,
   type RoomAppParticipantProjection,
@@ -98,6 +99,26 @@ interface RoomAppHostProps {
   onInviteShared?: () => void
   onUnavailable?: (appId: string) => void
   showReadyStatus?: boolean
+  /** Whether this resident slot is the visible, interactive Stage surface. */
+  visible?: boolean
+}
+
+type RoomAppCapabilityRequestMessage = Extract<
+  RoomAppClientMessage,
+  { type: "capabilityRequest" }
+>
+
+function capabilityArgsPreview(
+  args: Record<string, unknown> | undefined
+): string {
+  let serialized = "{}"
+  try {
+    serialized = JSON.stringify(args ?? {})
+  } catch {
+    serialized = "{}"
+  }
+  const singleLine = serialized.replace(/\s+/g, " ")
+  return singleLine.length > 160 ? `${singleLine.slice(0, 157)}...` : singleLine
 }
 
 function handshakeToken(): string {
@@ -637,11 +658,20 @@ export default function RoomAppHost({
   onInviteShared,
   onUnavailable,
   showReadyStatus = true,
+  visible = true,
 }: RoomAppHostProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const portRef = useRef<MessagePort | null>(null)
   const tokenRef = useRef(handshakeToken())
   const readyRef = useRef(false)
+  const visibleRef = useRef(visible)
+  visibleRef.current = visible
+  const pendingCapabilityRef = useRef<RoomAppCapabilityRequestMessage | null>(
+    null
+  )
+  const observeApprovalsRef = useRef(new Set<string>())
+  const [pendingCapability, setPendingCapability] =
+    useState<RoomAppCapabilityRequestMessage | null>(null)
   const selfRef = useRef(self)
   selfRef.current = self
   const previousSelfRef = useRef(self)
@@ -656,6 +686,20 @@ export default function RoomAppHost({
   sendUnicastRef.current = sendUnicast
   const generatedBundleRevision =
     app.source === "generated" ? generatedAppBundleRevision : undefined
+  const generatedRouteRef = useRef({
+    source: app.source,
+    bundleRevision: generatedBundleRevision,
+    taskRequestId: generatedAppTaskRequestId,
+    agentParticipantId: generatedAppAgentParticipantId,
+    requestGeneratedCapability,
+  })
+  generatedRouteRef.current = {
+    source: app.source,
+    bundleRevision: generatedBundleRevision,
+    taskRequestId: generatedAppTaskRequestId,
+    agentParticipantId: generatedAppAgentParticipantId,
+    requestGeneratedCapability,
+  }
   const pendingUnicastRequestsRef = useRef(new Map<string, number>())
   const pendingAgentRequestsRef = useRef(new Map<string, number>())
   const [ready, setReady] = useState(false)
@@ -758,6 +802,119 @@ export default function RoomAppHost({
     }
   }, [])
 
+  const postCapabilityRejection = useCallback(
+    (
+      requestId: string,
+      error: NonNullable<RuntimeCapabilityResult["error"]> = "unauthorized"
+    ) => {
+      post({
+        type: "capability_result",
+        appInstanceId,
+        requestId,
+        result: {
+          type: "runtime-capability-result",
+          requestId,
+          ok: false,
+          error,
+        },
+      })
+    },
+    [appInstanceId, post]
+  )
+
+  const denyPendingCapability = useCallback(() => {
+    const pending = pendingCapabilityRef.current
+    if (!pending) return
+    pendingCapabilityRef.current = null
+    setPendingCapability(null)
+    postCapabilityRejection(pending.requestId, "unauthorized")
+  }, [postCapabilityRejection])
+
+  const dispatchGeneratedCapability = useCallback(
+    (message: RoomAppCapabilityRequestMessage) => {
+      const route = generatedRouteRef.current
+      if (
+        !route.requestGeneratedCapability ||
+        !route.taskRequestId ||
+        !route.agentParticipantId
+      ) {
+        postCapabilityRejection(message.requestId, "unavailable")
+        return
+      }
+      void route
+        .requestGeneratedCapability({
+          ...message,
+          taskRequestId: route.taskRequestId,
+          agentParticipantId: route.agentParticipantId,
+        })
+        .then(
+          (result) => {
+            if (readyRef.current)
+              post({
+                type: "capability_result",
+                appInstanceId,
+                requestId: message.requestId,
+                result,
+              })
+          },
+          () => {
+            if (readyRef.current)
+              postCapabilityRejection(message.requestId, "unavailable")
+          }
+        )
+    },
+    [appInstanceId, post, postCapabilityRejection]
+  )
+
+  const handleCapabilityAllow = useCallback(() => {
+    const pending = pendingCapabilityRef.current
+    if (!pending) return
+    pendingCapabilityRef.current = null
+    setPendingCapability(null)
+    if (!visibleRef.current) {
+      postCapabilityRejection(pending.requestId, "unauthorized")
+      return
+    }
+    const route = generatedRouteRef.current
+    if (
+      route.source !== "generated" ||
+      pending.bundleRevision !== route.bundleRevision ||
+      !route.taskRequestId ||
+      !route.agentParticipantId ||
+      !route.requestGeneratedCapability
+    ) {
+      postCapabilityRejection(pending.requestId, "unavailable")
+      return
+    }
+    if (pending.operation === "observe") {
+      observeApprovalsRef.current.add(
+        `${appInstanceId}:${route.bundleRevision}:${pending.capabilityId}`
+      )
+    }
+    dispatchGeneratedCapability(pending)
+  }, [appInstanceId, dispatchGeneratedCapability, postCapabilityRejection])
+
+  const handleCapabilityDeny = useCallback(() => {
+    const pending = pendingCapabilityRef.current
+    if (!pending) return
+    pendingCapabilityRef.current = null
+    setPendingCapability(null)
+    postCapabilityRejection(pending.requestId, "unauthorized")
+  }, [postCapabilityRejection])
+
+  useEffect(() => {
+    if (!visible) denyPendingCapability()
+  }, [denyPendingCapability, visible])
+
+  useEffect(() => {
+    const observeApprovals = observeApprovalsRef.current
+    observeApprovals.clear()
+    return () => {
+      denyPendingCapability()
+      observeApprovals.clear()
+    }
+  }, [appInstanceId, denyPendingCapability, generatedBundleRevision])
+
   useEffect(() => {
     if (app.source === "generated") return
     return subscribeAgentRequests((request) => {
@@ -788,6 +945,8 @@ export default function RoomAppHost({
   )
 
   const sendBootstrap = useCallback(() => {
+    denyPendingCapability()
+    observeApprovalsRef.current.clear()
     if (app.source !== "generated") setAgentHostReady(appInstanceId, false)
     readyRef.current = false
     setReady(false)
@@ -811,6 +970,7 @@ export default function RoomAppHost({
         return
       }
       if (message.type === "ready") {
+        if (readyRef.current) return
         if (message.handshakeToken !== tokenRef.current) {
           setFailed(true)
           return
@@ -840,17 +1000,37 @@ export default function RoomAppHost({
         })
         return
       }
+      if (!readyRef.current) return
+      if (generatedRouteRef.current.source === "generated") {
+        if (
+          message.type !== "capabilityRequest" &&
+          message.type !== "sendGeneratedState"
+        ) {
+          post({
+            type: "error",
+            appInstanceId,
+            error: "unsupported_message",
+          })
+          return
+        }
+      } else if (
+        message.type === "capabilityRequest" ||
+        message.type === "sendGeneratedState"
+      ) {
+        post({
+          type: "error",
+          appInstanceId,
+          error: "unsupported_message",
+        })
+        return
+      }
       if (message.type === "setLocalRecovery") {
-        if (readyRef.current && app.source !== "generated")
+        if (app.source !== "generated")
           writeLocalRecovery(appInstanceId, message.snapshot)
         return
       }
       if (message.type === "agentResponse") {
-        if (
-          !readyRef.current ||
-          !pendingAgentRequestsRef.current.has(message.requestId)
-        )
-          return
+        if (!pendingAgentRequestsRef.current.has(message.requestId)) return
         pendingAgentRequestsRef.current.delete(message.requestId)
         respondAgentRequest({
           requestId: message.requestId,
@@ -874,14 +1054,19 @@ export default function RoomAppHost({
         return
       }
       if (message.type === "capabilityRequest") {
+        if (!visibleRef.current) {
+          postCapabilityRejection(message.requestId, "unauthorized")
+          return
+        }
+        const route = generatedRouteRef.current
         if (
-          app.source !== "generated" ||
-          message.bundleRevision !== generatedBundleRevision ||
-          !generatedAppTaskRequestId ||
-          !generatedAppAgentParticipantId ||
-          !requestGeneratedCapability
+          route.source !== "generated" ||
+          message.bundleRevision !== route.bundleRevision ||
+          !route.taskRequestId ||
+          !route.agentParticipantId ||
+          !route.requestGeneratedCapability
         ) {
-          const reason = !generatedAppAgentParticipantId
+          const reason = !route.agentParticipantId
             ? "originating_agent_missing"
             : "capability_not_routable"
           recordTransportDiagnostic?.({
@@ -909,52 +1094,28 @@ export default function RoomAppHost({
                 ? "none"
                 : "room_projection",
           })
-          post({
-            type: "capability_result",
-            appInstanceId,
-            requestId: message.requestId,
-            result: {
-              type: "runtime-capability-result",
-              requestId: message.requestId,
-              ok: false,
-              error: "unavailable",
-            },
-          })
+          postCapabilityRejection(message.requestId, "unavailable")
           return
         }
-        void requestGeneratedCapability({
-          ...message,
-          taskRequestId: generatedAppTaskRequestId,
-          agentParticipantId: generatedAppAgentParticipantId,
-        }).then(
-          (result) => {
-            if (readyRef.current)
-              post({
-                type: "capability_result",
-                appInstanceId,
-                requestId: message.requestId,
-                result,
-              })
-          },
-          () => {
-            if (readyRef.current)
-              post({
-                type: "capability_result",
-                appInstanceId,
-                requestId: message.requestId,
-                result: {
-                  type: "runtime-capability-result",
-                  requestId: message.requestId,
-                  ok: false,
-                  error: "unavailable",
-                },
-              })
-          }
-        )
+        if (pendingCapabilityRef.current) {
+          postCapabilityRejection(message.requestId, "unauthorized")
+          return
+        }
+        if (
+          message.operation === "observe" &&
+          observeApprovalsRef.current.has(
+            `${appInstanceId}:${route.bundleRevision}:${message.capabilityId}`
+          )
+        ) {
+          dispatchGeneratedCapability(message)
+          return
+        }
+        pendingCapabilityRef.current = message
+        setPendingCapability(message)
         return
       }
       if (message.type === "milestone") {
-        if (!readyRef.current || engagedNotifiedRef.current) return
+        if (engagedNotifiedRef.current) return
         engagedNotifiedRef.current = true
         onEngaged?.(app.id)
         return
@@ -1030,15 +1191,15 @@ export default function RoomAppHost({
     app.origin,
     app.source,
     appInstanceId,
+    denyPendingCapability,
+    dispatchGeneratedCapability,
     generatedBundleRevision,
     onEngaged,
     onReady,
     participants,
     post,
+    postCapabilityRejection,
     recordTransportDiagnostic,
-    requestGeneratedCapability,
-    generatedAppTaskRequestId,
-    generatedAppAgentParticipantId,
     respondAgentRequest,
     setAgentHostReady,
     sendGeneratedState,
@@ -1054,6 +1215,8 @@ export default function RoomAppHost({
   // navigating the iframe — the latter re-runs `sendBootstrap` from `onLoad`,
   // which is already what replaces an obsolete port.
   const retireTransport = useCallback(() => {
+    denyPendingCapability()
+    observeApprovalsRef.current.clear()
     readyRef.current = false
     setReady(false)
     if (app.source !== "generated") setAgentHostReady(appInstanceId, false)
@@ -1061,7 +1224,7 @@ export default function RoomAppHost({
     portRef.current = null
     pendingUnicastRequestsRef.current.clear()
     pendingAgentRequestsRef.current.clear()
-  }, [app.source, appInstanceId, setAgentHostReady])
+  }, [app.source, appInstanceId, denyPendingCapability, setAgentHostReady])
 
   useEffect(() => retireTransport, [appInstanceId, retireTransport])
 
@@ -1082,6 +1245,7 @@ export default function RoomAppHost({
   }, [failed, retireTransport])
 
   useEffect(() => {
+    if (app.source === "generated") return
     return subscribe((message) => {
       if (!readyRef.current || message.appInstanceId !== appInstanceId) return
       post({
@@ -1091,9 +1255,10 @@ export default function RoomAppHost({
         payload: message.payload,
       })
     })
-  }, [appInstanceId, post, subscribe])
+  }, [app.source, appInstanceId, post, subscribe])
 
   useEffect(() => {
+    if (app.source === "generated") return
     return subscribeUnicast((message) => {
       if (!readyRef.current || message.appInstanceId !== appInstanceId) return
       post({
@@ -1103,9 +1268,10 @@ export default function RoomAppHost({
         payload: message.payload,
       })
     })
-  }, [appInstanceId, post, subscribeUnicast])
+  }, [app.source, appInstanceId, post, subscribeUnicast])
 
   useEffect(() => {
+    if (app.source === "generated") return
     return subscribeUnicastResults((result) => {
       if (
         !readyRef.current ||
@@ -1116,7 +1282,7 @@ export default function RoomAppHost({
       pendingUnicastRequestsRef.current.delete(result.requestId)
       post({ type: "unicast_result", ...result })
     })
-  }, [appInstanceId, post, subscribeUnicastResults])
+  }, [app.source, appInstanceId, post, subscribeUnicastResults])
 
   useEffect(() => {
     if (!subscribeGeneratedState) return
@@ -1249,6 +1415,9 @@ export default function RoomAppHost({
   ).length
   const showSoloInvite =
     Boolean(onInvite) && !failed && humanParticipantCount === 1
+  const pendingCapabilityArgsPreview = pendingCapability
+    ? capabilityArgsPreview(pendingCapability.args)
+    : ""
 
   return (
     <section
@@ -1367,6 +1536,47 @@ export default function RoomAppHost({
                 </p>
               </div>
             )}
+          </div>
+        </div>
+      )}
+      {pendingCapability && (
+        <div
+          role="region"
+          aria-label="Confirm Room App capability request"
+          data-testid="room-app-capability-confirm"
+          className="flex flex-none flex-wrap items-center justify-between gap-2 border-b border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-100"
+        >
+          <span
+            className="min-w-0 flex-1 truncate"
+            title={
+              pendingCapability.operation === "observe"
+                ? `Room App requests status read for ${pendingCapability.capabilityId}`
+                : `Room App requests ${pendingCapability.capabilityId}.${pendingCapability.action} ${pendingCapabilityArgsPreview}`
+            }
+          >
+            {pendingCapability.operation === "observe"
+              ? `Room App requests status read for ${pendingCapability.capabilityId}`
+              : `Room App requests ${pendingCapability.capabilityId}.${pendingCapability.action} ${pendingCapabilityArgsPreview}`}
+          </span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="room-app-capability-allow"
+              onClick={handleCapabilityAllow}
+              className="whitespace-nowrap rounded border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 font-medium text-emerald-200 hover:bg-emerald-500/25"
+            >
+              {pendingCapability.operation === "observe"
+                ? "Allow status read"
+                : "Allow"}
+            </button>
+            <button
+              type="button"
+              data-testid="room-app-capability-deny"
+              onClick={handleCapabilityDeny}
+              className="whitespace-nowrap rounded border border-gray-600 bg-gray-800/80 px-2.5 py-1 font-medium text-gray-200 hover:bg-gray-700"
+            >
+              Deny
+            </button>
           </div>
         </div>
       )}

@@ -5918,6 +5918,10 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
               operation: "observe",
             })
           })
+          expect(requestGeneratedAppCapability).not.toHaveBeenCalled()
+          fireEvent.click(
+            within(generatedSlot()).getByTestId("room-app-capability-allow")
+          )
 
           await waitFor(() =>
             expect(requestGeneratedAppCapability).toHaveBeenCalledWith(

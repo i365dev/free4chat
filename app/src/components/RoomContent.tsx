@@ -3378,6 +3378,7 @@ export default function RoomContent({
                         subscribeAgentRequests={subscribeRoomAppAgentRequests}
                         setAgentHostReady={setRoomAppHostReady}
                         respondAgentRequest={respondRoomAppAgentRequest}
+                        visible={isActive && !reconnectBlocked}
                         isFullscreen={isFullscreen}
                         onToggleFullscreen={() =>
                           toggleGeneratedAppFullscreen(
@@ -3427,6 +3428,7 @@ export default function RoomContent({
                         subscribeAgentRequests={subscribeRoomAppAgentRequests}
                         setAgentHostReady={setRoomAppHostReady}
                         respondAgentRequest={respondRoomAppAgentRequest}
+                        visible={visible && !reconnectBlocked}
                         isFullscreen={isFullscreen}
                         onToggleFullscreen={() =>
                           toggleRoomAppFullscreen(app.id)

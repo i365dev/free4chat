@@ -28,7 +28,12 @@ unavailable, and the opaque-origin sandbox is unchanged.
 Generated Task Apps receive no iframe permission delegation, including
 `clipboard-write`, even if their source attempts to use the Clipboard API.
 Generated Apps use the same host and MessagePort boundary, plus a strict
-inline-only CSP (`connect-src 'none'`, `img-src data:`). V0 accepts only
+inline-only CSP whose `script-src` allows only the exact SHA-256 hashes of the
+host bridge and bundle scripts (`connect-src 'none'`, `img-src data:`,
+`base-uri 'none'`, `form-action 'none'`). The host bridge runs in `<head>` and
+captures the bootstrap `message` event in the capture phase, so untrusted
+bundle HTML and JavaScript never observe the transferred `MessagePort`,
+handshake token, or bootstrap metadata. V0 accepts only
 `html`, `css`, and `js` source with an empty `networkOrigins` list. The bundle
 is at most 48 KiB, initial/shared state at most 16 KiB, and one Room may hold at
 most four generated Apps. Direct App network access is not part of V0; a
@@ -64,6 +69,16 @@ click handler for a concrete control (`button`, form control, link, or
 `role="button"`). The bridge consumes exactly one operation for that click.
 The click authorization remains active through the click event's handlers and
 microtasks, then expires; mount-time and ambient calls are refused.
+
+A trusted in-frame click only proposes the request. `RoomAppHost` never
+dispatches a generated `capabilityRequest` automatically: it pauses the
+request and renders a host-owned confirmation bar outside the `srcDoc` iframe
+with the capability ID, action, and a bounded single-line argument preview.
+The Human must explicitly allow each `invoke` and the first `observe` for that
+App instance, bundle revision, and capability ID; approval resets when the
+bundle revision or App instance changes. Requests from a hidden, inert, or
+background Stage slot are rejected immediately, and at most one confirmation
+may be pending at a time.
 
 The parent host sends the bounded request over its existing reliable Room App
 DataChannel to the authenticated Human↔originating-Agent private participant
