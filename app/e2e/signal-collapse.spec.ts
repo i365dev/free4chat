@@ -20,8 +20,8 @@ import { test, expect } from "@playwright/test"
  *
  * See e2e/README.md.
  */
-const SLOGAN = "Open a room.\nBring people and Agents together."
-const SLOGAN_SINGLE_LINE = "Open a room. Bring people and Agents together."
+const SLOGAN = "Talk, Play & Decide\nin One Link."
+const SLOGAN_SINGLE_LINE = "Talk, Play & Decide in One Link."
 
 test("homepage headline converges from high-entropy noise to the deterministic slogan", async ({
   page,
@@ -52,7 +52,7 @@ test("homepage headline converges from high-entropy noise to the deterministic s
 
   // 1. Final slogan is initially present and accessible.
   const headline = page.locator("h1")
-  await expect(headline).toHaveAttribute("aria-label", /Open a room\./)
+  await expect(headline).toHaveAttribute("aria-label", /Talk, Play & Decide/)
   const span = page.locator("h1 .signal-collapse-text")
   await expect(span).toBeVisible()
 

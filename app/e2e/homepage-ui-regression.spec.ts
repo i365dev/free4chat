@@ -11,16 +11,30 @@ test("homepage keeps document scrolling available without horizontal overflow", 
   page,
 }) => {
   await page.goto("/")
-  await expect(page.locator("h1")).toBeVisible()
-  const localCapabilities = page.getByRole("region", {
-    name: "Bring a local capability into the Room without moving it to the cloud.",
-  })
-  await expect(localCapabilities).toBeVisible()
   await expect(
-    localCapabilities.getByRole("link", {
-      name: "How interactive Task outputs work →",
+    page.getByRole("heading", {
+      name: "Talk, Play & Decide in One Link.",
     })
-  ).toHaveAttribute("href", "/docs/guides/interactive-task-outputs")
+  ).toBeVisible()
+  await expect(
+    page.getByRole("link", { name: "Browse 30+ Room Apps →" })
+  ).toHaveAttribute("href", "/apps")
+  await expect(
+    page.getByRole("heading", { name: "Instant Voice & Screen Share" })
+  ).toBeVisible()
+  await expect(
+    page.getByRole("heading", { name: "30+ Multiplayer Room Apps" })
+  ).toBeVisible()
+  const developerPillar = page.getByRole("article").filter({
+    has: page.getByRole("heading", { name: "Developer & AI Agent Ready" }),
+  })
+  await expect(developerPillar).toBeVisible()
+  await expect(
+    developerPillar.getByRole("link", { name: "Developers →" })
+  ).toHaveAttribute("href", "/developers")
+  await expect(
+    page.locator('a[href="/apps/random-wheel"]').first()
+  ).toBeVisible()
 
   for (const viewport of VIEWPORTS) {
     await page.setViewportSize({
@@ -64,8 +78,8 @@ test("homepage keeps document scrolling available without horizontal overflow", 
     const hero = await page.locator(".home-cosmic-hero").boundingBox()
     expect(hero, `${viewport.name} hero should be laid out`).not.toBeNull()
 
-    // Header.tsx contains metadata only, so the top introductory line is the
-    // actual top-of-page interaction area available to a user.
+    // The hero's top introductory line is the first top-of-page interaction
+    // area below the global navigation.
     await wheelAndExpectDocumentToMove(
       "top intro",
       viewport.width / 2,
@@ -107,6 +121,26 @@ test("new discovery pages stay readable on desktop and phone", async ({
     {
       path: "/remote-agent",
       heading: "Run the Agent there. Supervise it from here.",
+      requiredCopy: /Agent Runtime: macOS \+ Linux/,
+    },
+    {
+      path: "/temporary-chat-room",
+      heading: "A temporary chat room for voice, text, and screen sharing",
+      requiredCopy: /No permanent Room history on our servers/i,
+    },
+    {
+      path: "/screen-share",
+      heading: "Screen share online, right from your browser",
+      requiredCopy: /zero-install screen share browser room/i,
+    },
+    {
+      path: "/voice-chat",
+      heading: "Voice chat online in one instant link",
+      requiredCopy: /opens from a single browser link/i,
+    },
+    {
+      path: "/developers",
+      heading: "Build and supervise Agents in temporary Rooms",
       requiredCopy: /Agent Runtime: macOS \+ Linux/,
     },
   ]
