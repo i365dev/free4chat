@@ -1663,7 +1663,7 @@ describe("RoomAppHost App-instance transport lifetime", () => {
     rendered.unmount()
   })
 
-  it("shares the invite with navigator.share and falls back to clipboard copy on AbortError", async () => {
+  it("shares the invite with navigator.share, ignores AbortError, and falls back on other share failures", async () => {
     setProductionRoomAppCatalog([app])
     const onInvite = vi.fn().mockResolvedValue(true)
     const onInviteShared = vi.fn()
@@ -1713,12 +1713,85 @@ describe("RoomAppHost App-instance transport lifetime", () => {
       fireEvent.click(
         within(strip).getByRole("button", { name: "Share Invite" })
       )
+      await waitFor(() => expect(share).toHaveBeenCalledTimes(2))
+      expect(onInvite).not.toHaveBeenCalled()
+      expect(onInviteShared).toHaveBeenCalledTimes(1)
+
+      share.mockRejectedValueOnce(new Error("share target unavailable"))
+      fireEvent.click(
+        within(strip).getByRole("button", { name: "Share Invite" })
+      )
       await waitFor(() => expect(onInvite).toHaveBeenCalledTimes(1))
       expect(await within(strip).findByText("Copied!")).toBeInTheDocument()
       rendered.unmount()
     } finally {
       delete (navigator as { share?: unknown }).share
     }
+  })
+
+  it("re-posts ready on the existing port when self upgrades without reloading the iframe", async () => {
+    setProductionRoomAppCatalog([app])
+    vi.stubGlobal("MessageChannel", TestMessageChannel)
+    const onReady = vi.fn()
+    const baseProps = {
+      app,
+      appInstanceId: "test-app:room",
+      self,
+      subscribe: () => () => undefined,
+      send: () => true,
+      subscribeUnicast: () => () => undefined,
+      subscribeUnicastResults: () => () => undefined,
+      sendUnicast: () => "sent" as const,
+      onClose: () => undefined,
+      onReady,
+    }
+    const rendered = render(
+      <RoomAppHost {...baseProps} participants={[self]} isFullscreen={false} />
+    )
+    const iframe = screen.getByTestId("room-app-iframe") as HTMLIFrameElement
+    const frameWindow = { postMessage: vi.fn() }
+    Object.defineProperty(iframe, "contentWindow", { value: frameWindow })
+    fireEvent.load(iframe)
+    const bootstrap = frameWindow.postMessage.mock.calls[0][0]
+    const port = lastChannel!.port1
+    act(() => {
+      port.emit({
+        type: "ready",
+        appInstanceId: "test-app:room",
+        handshakeToken: bootstrap.handshakeToken,
+      })
+    })
+    expect(onReady).toHaveBeenCalledTimes(1)
+
+    const upgradedSelf: RoomAppParticipantProjection = {
+      participantId: "p_real",
+      name: "Alice",
+      kind: "human",
+    }
+    rendered.rerender(
+      <RoomAppHost
+        {...baseProps}
+        self={upgradedSelf}
+        participants={[upgradedSelf]}
+        isFullscreen={false}
+      />
+    )
+    await waitFor(() =>
+      expect(port.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "ready",
+          protocolVersion: 1,
+          appInstanceId: "test-app:room",
+          self: upgradedSelf,
+          participants: [upgradedSelf],
+        })
+      )
+    )
+    expect(screen.getByTestId("room-app-iframe")).toBe(iframe)
+    expect(lastChannel!.port1).toBe(port)
+    expect(port.close).not.toHaveBeenCalled()
+    expect(onReady).toHaveBeenCalledTimes(1)
+    rendered.unmount()
   })
 
   it("toggles a client-side QR popover on desktop and keeps QR off mobile", () => {

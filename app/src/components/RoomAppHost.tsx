@@ -642,6 +642,9 @@ export default function RoomAppHost({
   const portRef = useRef<MessagePort | null>(null)
   const tokenRef = useRef(handshakeToken())
   const readyRef = useRef(false)
+  const selfRef = useRef(self)
+  selfRef.current = self
+  const previousSelfRef = useRef(self)
   const sharedStateRevisionRef = useRef<number | null>(null)
   const readyNotifiedRef = useRef(false)
   const engagedNotifiedRef = useRef(false)
@@ -733,9 +736,10 @@ export default function RoomAppHost({
       setCopiedSource(null)
       setSharedSource("solo")
       resetInviteFeedbackTimer()
-    } catch {
-      // AbortError (cancelled share) or an unavailable share target falls back
-      // to the existing clipboard copy path.
+    } catch (err) {
+      // Dismissing the OS share sheet is not a copy trigger. Other share
+      // failures fall back to the existing clipboard copy path.
+      if (err instanceof Error && err.name === "AbortError") return
       await handleInvite("solo")
     }
   }
@@ -819,13 +823,15 @@ export default function RoomAppHost({
           onReady?.(app.id)
         }
         const projected = projectRoomAppParticipants(participants)
+        const currentSelf = selfRef.current
+        previousSelfRef.current = currentSelf
         previousParticipantsRef.current = projected
         sharedStateRevisionRef.current = sharedState?.revision ?? null
         post({
           type: "ready",
           protocolVersion: 1,
           appInstanceId,
-          self,
+          self: currentSelf,
           participants: projected,
           ...(app.source === "generated"
             ? {}
@@ -1034,7 +1040,6 @@ export default function RoomAppHost({
     generatedAppTaskRequestId,
     generatedAppAgentParticipantId,
     respondAgentRequest,
-    self,
     setAgentHostReady,
     sendGeneratedState,
     sharedState,
@@ -1189,6 +1194,28 @@ export default function RoomAppHost({
       previousParticipantsRef.current = next
       return
     }
+    const previousSelf = previousSelfRef.current
+    if (
+      previousSelf.participantId !== self.participantId ||
+      previousSelf.name !== self.name ||
+      previousSelf.kind !== self.kind
+    ) {
+      previousSelfRef.current = self
+      previousParticipantsRef.current = next
+      sharedStateRevisionRef.current = sharedState?.revision ?? null
+      post({
+        type: "ready",
+        protocolVersion: 1,
+        appInstanceId,
+        self,
+        participants: next,
+        ...(app.source === "generated"
+          ? {}
+          : { localRecovery: readLocalRecovery(appInstanceId) }),
+        ...(sharedState ? { shared: sharedState } : {}),
+      })
+      return
+    }
     const previousById = new Map(
       previous.map((participant) => [participant.participantId, participant])
     )
@@ -1212,7 +1239,7 @@ export default function RoomAppHost({
         })
     }
     previousParticipantsRef.current = next
-  }, [appInstanceId, participants, post])
+  }, [app.source, appInstanceId, participants, post, self, sharedState])
 
   if (!appUsable)
     return <div role="alert">This Room App is not allowlisted.</div>

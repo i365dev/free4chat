@@ -291,6 +291,33 @@ describe("useTurnstile", () => {
     expect(stages).toHaveBeenLastCalledWith("turnstile_timeout")
   })
 
+  it("re-renders the widget when the container DOM node is replaced mid-challenge", async () => {
+    const { result, rerender } = renderHook(() => useTurnstile())
+    attachContainer(result)
+    let tokenPromise: Promise<string> | undefined
+    act(() => {
+      tokenPromise = result.current.requestToken()
+    })
+    await waitFor(() => expect(mock.execute).toHaveBeenCalledTimes(1))
+    const firstWidgetId = mock.render.mock.results[0].value
+    const secondContainer = document.createElement("div")
+    document.body.appendChild(secondContainer)
+    ;(result.current.containerRef as { current: HTMLDivElement }).current =
+      secondContainer
+
+    rerender()
+    await waitFor(() => expect(mock.remove).toHaveBeenCalledWith(firstWidgetId))
+    await waitFor(() => expect(mock.render).toHaveBeenCalledTimes(2))
+    expect(mock.render).toHaveBeenLastCalledWith(
+      secondContainer,
+      expect.anything()
+    )
+    await waitFor(() => expect(mock.execute).toHaveBeenCalledTimes(2))
+    act(() => mock.fireSuccess("swapped-container-token"))
+    await expect(tokenPromise).resolves.toBe("swapped-container-token")
+    secondContainer.remove()
+  })
+
   it("dedupes concurrent requestToken() calls into a single in-flight challenge", async () => {
     const { result } = renderHook(() => useTurnstile())
     attachContainer(result)
