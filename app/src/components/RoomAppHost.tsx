@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import {
   decodeRoomAppClientMessage,
@@ -92,6 +92,10 @@ interface RoomAppHostProps {
   isFullscreen?: boolean
   onToggleFullscreen?: () => void
   onInvite?: () => Promise<boolean>
+  /** Clean Room App invite URL used for client-side share and QR rendering. */
+  inviteUrl?: string
+  /** Called after a successful Web Share, alongside the copy analytics. */
+  onInviteShared?: () => void
   onUnavailable?: (appId: string) => void
   showReadyStatus?: boolean
 }
@@ -137,6 +141,471 @@ function writeLocalRecovery(appInstanceId: string, snapshot: string): void {
   }
 }
 
+type QrEccLevel = "L" | "M"
+
+interface QrVersionSpec {
+  version: number
+  level: QrEccLevel
+  eccPerBlock: number
+  blocks: number[]
+}
+
+// QR versions 1-10 cover every bounded Free4Chat invite URL. L is the fallback
+// when M would need a larger version.
+const QR_VERSION_SPECS: readonly QrVersionSpec[] = [
+  { version: 1, level: "M", eccPerBlock: 10, blocks: [16] },
+  { version: 1, level: "L", eccPerBlock: 7, blocks: [19] },
+  { version: 2, level: "M", eccPerBlock: 16, blocks: [28] },
+  { version: 2, level: "L", eccPerBlock: 10, blocks: [34] },
+  { version: 3, level: "M", eccPerBlock: 26, blocks: [44] },
+  { version: 3, level: "L", eccPerBlock: 15, blocks: [55] },
+  { version: 4, level: "M", eccPerBlock: 18, blocks: [32, 32] },
+  { version: 4, level: "L", eccPerBlock: 20, blocks: [80] },
+  { version: 5, level: "M", eccPerBlock: 24, blocks: [43, 43] },
+  { version: 5, level: "L", eccPerBlock: 26, blocks: [108] },
+  { version: 6, level: "M", eccPerBlock: 16, blocks: [27, 27, 27, 27] },
+  { version: 6, level: "L", eccPerBlock: 18, blocks: [68, 68] },
+  { version: 7, level: "M", eccPerBlock: 18, blocks: [31, 31, 31, 31] },
+  { version: 7, level: "L", eccPerBlock: 20, blocks: [78, 78] },
+  { version: 8, level: "M", eccPerBlock: 22, blocks: [38, 38, 39, 39] },
+  { version: 8, level: "L", eccPerBlock: 24, blocks: [97, 97] },
+  { version: 9, level: "M", eccPerBlock: 22, blocks: [36, 36, 36, 37, 37] },
+  { version: 9, level: "L", eccPerBlock: 30, blocks: [116, 116] },
+  { version: 10, level: "M", eccPerBlock: 26, blocks: [43, 43, 43, 43, 44] },
+  { version: 10, level: "L", eccPerBlock: 18, blocks: [68, 68, 69, 69] },
+]
+
+const QR_ALIGNMENT_POSITIONS: Record<number, number[]> = {
+  1: [],
+  2: [6, 18],
+  3: [6, 22],
+  4: [6, 26],
+  5: [6, 30],
+  6: [6, 34],
+  7: [6, 22, 38],
+  8: [6, 24, 42],
+  9: [6, 26, 46],
+  10: [6, 28, 50],
+}
+
+const QR_FORMAT_LEVEL_BITS: Record<QrEccLevel, number> = { L: 1, M: 0 }
+
+function buildQrGfTables(): { exp: Uint8Array; log: Uint8Array } {
+  const exp = new Uint8Array(512)
+  const log = new Uint8Array(256)
+  let x = 1
+  for (let i = 0; i < 255; i++) {
+    exp[i] = x
+    log[x] = i
+    x <<= 1
+    if (x & 0x100) x ^= 0x11d
+  }
+  for (let i = 255; i < 512; i++) exp[i] = exp[i - 255]
+  return { exp, log }
+}
+
+const QR_GF = buildQrGfTables()
+
+function qrGfMul(a: number, b: number): number {
+  if (a === 0 || b === 0) return 0
+  return QR_GF.exp[QR_GF.log[a] + QR_GF.log[b]]
+}
+
+const qrRsGenerators = new Map<number, number[]>()
+
+function qrRsGenerator(degree: number): number[] {
+  const cached = qrRsGenerators.get(degree)
+  if (cached) return cached
+  let poly = [1]
+  let root = 1
+  for (let i = 0; i < degree; i++) {
+    const next = new Array(poly.length + 1).fill(0)
+    for (let j = 0; j < poly.length; j++) {
+      next[j] ^= poly[j]
+      next[j + 1] ^= qrGfMul(poly[j], root)
+    }
+    poly = next
+    root = qrGfMul(root, 2)
+  }
+  qrRsGenerators.set(degree, poly)
+  return poly
+}
+
+function qrRsRemainder(data: number[], degree: number): number[] {
+  const generator = qrRsGenerator(degree)
+  const remainder = new Array(degree).fill(0)
+  for (const byte of data) {
+    const factor = byte ^ remainder[0]
+    remainder.shift()
+    remainder.push(0)
+    if (factor !== 0) {
+      for (let i = 0; i < degree; i++) {
+        remainder[i] ^= qrGfMul(generator[i + 1], factor)
+      }
+    }
+  }
+  return remainder
+}
+
+function qrFormatBits(level: QrEccLevel, mask: number): number {
+  const data = (QR_FORMAT_LEVEL_BITS[level] << 3) | mask
+  let remainder = data
+  for (let i = 0; i < 10; i++) {
+    remainder = (remainder << 1) ^ ((remainder >>> 9) * 0x537)
+  }
+  return ((data << 10) | remainder) ^ 0x5412
+}
+
+function qrFormatPositions(size: number): Array<{
+  x: number
+  y: number
+  bit: number
+}> {
+  const positions: Array<{ x: number; y: number; bit: number }> = []
+  for (let i = 0; i <= 5; i++) positions.push({ x: 8, y: i, bit: i })
+  positions.push({ x: 8, y: 7, bit: 6 })
+  positions.push({ x: 8, y: 8, bit: 7 })
+  positions.push({ x: 7, y: 8, bit: 8 })
+  for (let i = 9; i < 15; i++) positions.push({ x: 14 - i, y: 8, bit: i })
+  for (let i = 0; i < 8; i++) positions.push({ x: size - 1 - i, y: 8, bit: i })
+  for (let i = 8; i < 15; i++)
+    positions.push({ x: 8, y: size - 15 + i, bit: i })
+  return positions
+}
+
+function qrMaskInverts(mask: number, x: number, y: number): boolean {
+  switch (mask) {
+    case 0:
+      return (x + y) % 2 === 0
+    case 1:
+      return y % 2 === 0
+    case 2:
+      return x % 3 === 0
+    case 3:
+      return (x + y) % 3 === 0
+    case 4:
+      return (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0
+    case 5:
+      return ((x * y) % 2) + ((x * y) % 3) === 0
+    case 6:
+      return (((x * y) % 2) + ((x * y) % 3)) % 2 === 0
+    case 7:
+      return (((x + y) % 2) + ((x * y) % 3)) % 2 === 0
+    default:
+      return false
+  }
+}
+
+function qrPenalty(modules: boolean[][]): number {
+  const size = modules.length
+  let penalty = 0
+  const patternA = [
+    true,
+    false,
+    true,
+    true,
+    true,
+    false,
+    true,
+    false,
+    false,
+    false,
+    false,
+  ]
+  const patternB = [
+    false,
+    false,
+    false,
+    false,
+    true,
+    false,
+    true,
+    true,
+    true,
+    false,
+    true,
+  ]
+  const checkLine = (get: (index: number) => boolean) => {
+    let runColor = get(0)
+    let runLength = 1
+    for (let i = 1; i < size; i++) {
+      const current = get(i)
+      if (current === runColor) {
+        runLength += 1
+        if (runLength === 5) penalty += 3
+        else if (runLength > 5) penalty += 1
+      } else {
+        runColor = current
+        runLength = 1
+      }
+    }
+    for (let i = 0; i <= size - 11; i++) {
+      let matchA = true
+      let matchB = true
+      for (let j = 0; j < 11; j++) {
+        const current = get(i + j)
+        if (current !== patternA[j]) matchA = false
+        if (current !== patternB[j]) matchB = false
+        if (!matchA && !matchB) break
+      }
+      if (matchA) penalty += 40
+      if (matchB) penalty += 40
+    }
+  }
+  for (let y = 0; y < size; y++) checkLine((x) => modules[y][x])
+  for (let x = 0; x < size; x++) checkLine((y) => modules[y][x])
+  for (let y = 0; y < size - 1; y++) {
+    for (let x = 0; x < size - 1; x++) {
+      const color = modules[y][x]
+      if (
+        modules[y][x + 1] === color &&
+        modules[y + 1][x] === color &&
+        modules[y + 1][x + 1] === color
+      )
+        penalty += 3
+    }
+  }
+  let dark = 0
+  for (const row of modules) for (const cell of row) if (cell) dark += 1
+  const percent = (dark * 100) / (size * size)
+  penalty += Math.floor(Math.abs(percent - 50) / 5) * 10
+  return penalty
+}
+
+/** Pure client-side QR matrix generator (byte mode, ECC M with L fallback). */
+function qrMatrix(value: string): boolean[][] | null {
+  const bytes = Array.from(new TextEncoder().encode(value))
+  let spec: QrVersionSpec | null = null
+  for (let version = 1; version <= 10 && !spec; version++) {
+    for (const level of ["M", "L"] as const) {
+      const candidate = QR_VERSION_SPECS.find(
+        (entry) => entry.version === version && entry.level === level
+      )
+      if (!candidate) continue
+      const dataCodewords = candidate.blocks.reduce(
+        (sum, count) => sum + count,
+        0
+      )
+      const overheadBits = 4 + (version <= 9 ? 8 : 16)
+      if (overheadBits + bytes.length * 8 <= dataCodewords * 8) {
+        spec = candidate
+        break
+      }
+    }
+  }
+  if (!spec) return null
+
+  const version = spec.version
+  const size = 17 + version * 4
+  const modules: boolean[][] = Array.from({ length: size }, () =>
+    new Array<boolean>(size).fill(false)
+  )
+  const isFunction: boolean[][] = Array.from({ length: size }, () =>
+    new Array<boolean>(size).fill(false)
+  )
+  const setFunctionModule = (x: number, y: number, dark: boolean) => {
+    if (x < 0 || y < 0 || x >= size || y >= size) return
+    modules[y][x] = dark
+    isFunction[y][x] = true
+  }
+
+  for (let i = 0; i < size; i++) {
+    setFunctionModule(6, i, i % 2 === 0)
+    setFunctionModule(i, 6, i % 2 === 0)
+  }
+  const drawFinder = (centerX: number, centerY: number) => {
+    for (let dy = -4; dy <= 4; dy++) {
+      for (let dx = -4; dx <= 4; dx++) {
+        const distance = Math.max(Math.abs(dx), Math.abs(dy))
+        setFunctionModule(
+          centerX + dx,
+          centerY + dy,
+          distance !== 2 && distance !== 4
+        )
+      }
+    }
+  }
+  drawFinder(3, 3)
+  drawFinder(size - 4, 3)
+  drawFinder(3, size - 4)
+
+  const alignmentPositions = QR_ALIGNMENT_POSITIONS[version] ?? []
+  for (let i = 0; i < alignmentPositions.length; i++) {
+    for (let j = 0; j < alignmentPositions.length; j++) {
+      if (
+        (i === 0 && j === 0) ||
+        (i === 0 && j === alignmentPositions.length - 1) ||
+        (i === alignmentPositions.length - 1 && j === 0)
+      )
+        continue
+      const centerX = alignmentPositions[i]
+      const centerY = alignmentPositions[j]
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          setFunctionModule(
+            centerX + dx,
+            centerY + dy,
+            Math.max(Math.abs(dx), Math.abs(dy)) !== 1
+          )
+        }
+      }
+    }
+  }
+
+  const formatPositions = qrFormatPositions(size)
+  for (const position of formatPositions) {
+    isFunction[position.y][position.x] = true
+    modules[position.y][position.x] = false
+  }
+  isFunction[size - 8][8] = true
+  modules[size - 8][8] = true
+
+  if (version >= 7) {
+    let remainder = version
+    for (let i = 0; i < 12; i++) {
+      remainder = (remainder << 1) ^ ((remainder >>> 11) * 0x1f25)
+    }
+    const bits = (version << 12) | remainder
+    for (let i = 0; i < 18; i++) {
+      const bit = ((bits >>> i) & 1) !== 0
+      const a = size - 11 + (i % 3)
+      const b = Math.floor(i / 3)
+      setFunctionModule(a, b, bit)
+      setFunctionModule(b, a, bit)
+    }
+  }
+
+  const dataCodewords = spec.blocks.reduce((sum, count) => sum + count, 0)
+  const bits: number[] = []
+  const pushBits = (valueToPush: number, length: number) => {
+    for (let i = length - 1; i >= 0; i--) bits.push((valueToPush >>> i) & 1)
+  }
+  pushBits(0b0100, 4)
+  pushBits(bytes.length, version <= 9 ? 8 : 16)
+  for (const byte of bytes) pushBits(byte, 8)
+  const dataCapacityBits = dataCodewords * 8
+  for (let i = 0; i < Math.min(4, dataCapacityBits - bits.length); i++)
+    bits.push(0)
+  while (bits.length % 8 !== 0) bits.push(0)
+  const codewords: number[] = []
+  for (let i = 0; i < bits.length; i += 8) {
+    let byte = 0
+    for (let j = 0; j < 8; j++) byte = (byte << 1) | bits[i + j]
+    codewords.push(byte)
+  }
+  const padBytes = [0xec, 0x11]
+  for (let i = 0; codewords.length < dataCodewords; i++) {
+    codewords.push(padBytes[i % 2])
+  }
+
+  const dataBlocks: number[][] = []
+  let offset = 0
+  for (const count of spec.blocks) {
+    dataBlocks.push(codewords.slice(offset, offset + count))
+    offset += count
+  }
+  const eccBlocks = dataBlocks.map((block) =>
+    qrRsRemainder(block, spec!.eccPerBlock)
+  )
+  const interleaved: number[] = []
+  const maxBlockLength = Math.max(...spec.blocks)
+  for (let i = 0; i < maxBlockLength; i++) {
+    for (const block of dataBlocks) {
+      if (i < block.length) interleaved.push(block[i])
+    }
+  }
+  for (let i = 0; i < spec.eccPerBlock; i++) {
+    for (const block of eccBlocks) interleaved.push(block[i])
+  }
+
+  const dataBits: number[] = []
+  for (const byte of interleaved) {
+    for (let i = 7; i >= 0; i--) dataBits.push((byte >>> i) & 1)
+  }
+  let bitIndex = 0
+  for (let right = size - 1; right >= 1; right -= 2) {
+    if (right === 6) right = 5
+    for (let vert = 0; vert < size; vert++) {
+      for (let j = 0; j < 2; j++) {
+        const x = right - j
+        const upward = ((right + 1) & 2) === 0
+        const y = upward ? size - 1 - vert : vert
+        if (!isFunction[y][x]) {
+          modules[y][x] = bitIndex < dataBits.length && dataBits[bitIndex] === 1
+          bitIndex += 1
+        }
+      }
+    }
+  }
+
+  const applyMask = (mask: number, target: boolean[][]) => {
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        if (!isFunction[y][x] && qrMaskInverts(mask, x, y)) {
+          target[y][x] = !target[y][x]
+        }
+      }
+    }
+  }
+  const drawFormat = (mask: number, target: boolean[][]) => {
+    const bits = qrFormatBits(spec!.level, mask)
+    for (const position of formatPositions) {
+      target[position.y][position.x] = ((bits >>> position.bit) & 1) !== 0
+    }
+    target[size - 8][8] = true
+  }
+
+  let best: boolean[][] | null = null
+  let bestPenalty = Number.POSITIVE_INFINITY
+  for (let mask = 0; mask < 8; mask++) {
+    const candidate = modules.map((row) => row.slice())
+    applyMask(mask, candidate)
+    drawFormat(mask, candidate)
+    const penalty = qrPenalty(candidate)
+    if (penalty < bestPenalty) {
+      bestPenalty = penalty
+      best = candidate
+    }
+  }
+  return best
+}
+
+function InviteQrCode({ value }: { value: string }) {
+  const matrix = useMemo(() => qrMatrix(value), [value])
+  if (!matrix) {
+    return (
+      <p className="max-w-[200px] text-[10px] text-gray-800">
+        Invite link is too long for a QR code.
+      </p>
+    )
+  }
+  const quietZone = 4
+  const total = matrix.length + quietZone * 2
+  let path = ""
+  for (let y = 0; y < matrix.length; y++) {
+    for (let x = 0; x < matrix[y].length; x++) {
+      if (matrix[y][x]) {
+        path += `M${x + quietZone},${y + quietZone}h1v1h-1z`
+      }
+    }
+  }
+  return (
+    <svg
+      role="img"
+      aria-label="QR code for invite link"
+      data-testid="room-app-invite-qr-svg"
+      viewBox={`0 0 ${total} ${total}`}
+      width={180}
+      height={180}
+      shapeRendering="crispEdges"
+      className="block h-[180px] w-[180px]"
+    >
+      <rect width={total} height={total} fill="#ffffff" />
+      <path d={path} fill="#000000" />
+    </svg>
+  )
+}
+
 export default function RoomAppHost({
   app,
   appInstanceId,
@@ -164,6 +633,8 @@ export default function RoomAppHost({
   isFullscreen = false,
   onToggleFullscreen,
   onInvite,
+  inviteUrl,
+  onInviteShared,
   onUnavailable,
   showReadyStatus = true,
 }: RoomAppHostProps) {
@@ -189,6 +660,11 @@ export default function RoomAppHost({
   const [copiedSource, setCopiedSource] = useState<"header" | "solo" | null>(
     null
   )
+  const [sharedSource, setSharedSource] = useState<"solo" | null>(null)
+  const [qrOpen, setQrOpen] = useState(false)
+  const [isDesktopViewport, setIsDesktopViewport] = useState(() =>
+    typeof window === "undefined" ? true : window.innerWidth >= 768
+  )
   const inviteCopiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null
   )
@@ -201,6 +677,22 @@ export default function RoomAppHost({
     []
   )
 
+  useEffect(() => {
+    const updateViewport = () => setIsDesktopViewport(window.innerWidth >= 768)
+    updateViewport()
+    window.addEventListener("resize", updateViewport)
+    return () => window.removeEventListener("resize", updateViewport)
+  }, [])
+
+  const resetInviteFeedbackTimer = () => {
+    if (inviteCopiedTimerRef.current) clearTimeout(inviteCopiedTimerRef.current)
+    inviteCopiedTimerRef.current = setTimeout(() => {
+      inviteCopiedTimerRef.current = null
+      setCopiedSource(null)
+      setSharedSource(null)
+    }, 2000)
+  }
+
   const handleInvite = async (source: "header" | "solo") => {
     if (!onInvite) return
     let copied = false
@@ -211,11 +703,41 @@ export default function RoomAppHost({
     }
     if (!copied) return
     setCopiedSource(source)
-    if (inviteCopiedTimerRef.current) clearTimeout(inviteCopiedTimerRef.current)
-    inviteCopiedTimerRef.current = setTimeout(() => {
-      inviteCopiedTimerRef.current = null
+    setSharedSource(null)
+    resetInviteFeedbackTimer()
+  }
+
+  const inviteLink =
+    inviteUrl ?? (typeof window !== "undefined" ? window.location.href : "")
+  const shareSupported =
+    typeof navigator !== "undefined" && typeof navigator.share === "function"
+  const showShareInvite = !isDesktopViewport || shareSupported
+
+  const handleShareInvite = async () => {
+    if (!inviteLink) {
+      await handleInvite("solo")
+      return
+    }
+    const share = typeof navigator !== "undefined" ? navigator.share : undefined
+    if (typeof share !== "function") {
+      await handleInvite("solo")
+      return
+    }
+    try {
+      await share.call(navigator, {
+        title: app.label,
+        text: `Join me in ${app.label} on Free4Chat`,
+        url: inviteLink,
+      })
+      onInviteShared?.()
       setCopiedSource(null)
-    }, 2000)
+      setSharedSource("solo")
+      resetInviteFeedbackTimer()
+    } catch {
+      // AbortError (cancelled share) or an unavailable share target falls back
+      // to the existing clipboard copy path.
+      await handleInvite("solo")
+    }
   }
 
   useEffect(() => {
@@ -759,23 +1281,66 @@ export default function RoomAppHost({
       {showSoloInvite && (
         <div
           data-testid="room-app-solo-invite"
-          className="flex flex-none items-center justify-between gap-2 border-b border-gray-800 bg-gray-900/80 px-3 py-1.5 text-xs text-gray-300"
+          className="flex flex-none flex-wrap items-center justify-between gap-2 border-b border-gray-800 bg-gray-900/80 px-3 py-1.5 text-xs text-gray-300"
         >
           <span
-            className="min-w-0 truncate text-gray-300"
+            className="min-w-0 flex-1 truncate text-gray-300"
             title="Only you are in this Room — share the link to invite others"
           >
             Only you are in this Room — share the link to invite others
           </span>
-          <button
-            type="button"
-            onClick={() => void handleInvite("solo")}
-            className="shrink-0 whitespace-nowrap rounded border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 font-medium text-emerald-200 hover:bg-emerald-500/25"
-          >
-            <span aria-live="polite">
-              {copiedSource === "solo" ? "Copied!" : "Copy invite link"}
-            </span>
-          </button>
+          <div className="relative flex shrink-0 flex-wrap items-center gap-1.5">
+            {showShareInvite && (
+              <button
+                type="button"
+                onClick={() => void handleShareInvite()}
+                aria-label="Share Invite"
+                className="whitespace-nowrap rounded border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 font-medium text-emerald-200 hover:bg-emerald-500/25"
+              >
+                <span aria-live="polite">
+                  {sharedSource === "solo" ? "Shared!" : "Share Invite"}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void handleInvite("solo")}
+              aria-label="Copy Link"
+              className={`whitespace-nowrap rounded border px-2.5 py-1 font-medium ${
+                showShareInvite
+                  ? "border-gray-600 bg-gray-800/80 text-gray-200 hover:bg-gray-700"
+                  : "border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
+              }`}
+            >
+              <span aria-live="polite">
+                {copiedSource === "solo" ? "Copied!" : "Copy Link"}
+              </span>
+            </button>
+            {isDesktopViewport && (
+              <button
+                type="button"
+                onClick={() => setQrOpen((open) => !open)}
+                aria-expanded={qrOpen}
+                title="Show invite QR code"
+                className="whitespace-nowrap rounded border border-gray-600 bg-gray-800/80 px-2.5 py-1 font-medium text-gray-200 hover:bg-gray-700"
+              >
+                QR
+              </button>
+            )}
+            {isDesktopViewport && qrOpen && (
+              <div
+                data-testid="room-app-invite-qr"
+                role="dialog"
+                aria-label="Invite QR code"
+                className="absolute right-0 top-full z-50 mt-1 rounded-lg border border-gray-700 bg-white p-2 shadow-xl"
+              >
+                <InviteQrCode value={inviteLink} />
+                <p className="mt-1 max-w-[180px] break-all text-center text-[10px] text-gray-800">
+                  {inviteLink}
+                </p>
+              </div>
+            )}
+          </div>
         </div>
       )}
       {failed ? (

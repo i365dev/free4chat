@@ -96,6 +96,10 @@ export function useTurnstile() {
   const pendingRef = useRef<Promise<string> | null>(null)
   const mountedRef = useRef(true)
   const [status, setStatus] = useState<TurnstileStatus>("idle")
+  // True while Cloudflare is showing an interactive challenge that the Human
+  // must see and click. The owning screen uses this to keep the widget
+  // container visible instead of hiding it off-screen.
+  const [interactive, setInteractive] = useState(false)
 
   // Tears down the actual Cloudflare-owned widget UI (which is not
   // guaranteed to live only inside our container element — Turnstile can
@@ -126,6 +130,7 @@ export function useTurnstile() {
       // by a retry (see requestToken()'s reset-before-execute comment).
       removeWidget()
       if (!mountedRef.current) return
+      setInteractive(false)
       if (error) {
         setStatus("error")
         settlement.reject(error)
@@ -162,8 +167,15 @@ export function useTurnstile() {
       action: TURNSTILE_ACTION,
       appearance: "interaction-only",
       execution: "execute",
-      retry: "never",
+      retry: "auto",
+      "retry-interval": 1500,
       "refresh-expired": "manual",
+      "before-interactive-callback": () => {
+        if (mountedRef.current) setInteractive(true)
+      },
+      "after-interactive-callback": () => {
+        if (mountedRef.current) setInteractive(false)
+      },
       callback: (token: string) => {
         roomLifecycleDiagnostics.recordTurnstileStage("turnstile_success")
         settle(token)
@@ -222,5 +234,5 @@ export function useTurnstile() {
     return promise
   }, [ensureWidget])
 
-  return { containerRef, requestToken, status }
+  return { containerRef, requestToken, status, interactive }
 }

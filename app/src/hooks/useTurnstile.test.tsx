@@ -9,11 +9,14 @@ interface RenderOptions {
   "error-callback": (errorCode?: unknown) => boolean | void
   "expired-callback": () => void
   "timeout-callback": () => void
+  "before-interactive-callback": () => void
+  "after-interactive-callback": () => void
   appearance: string
   execution: string
   sitekey: string
   action: string
   retry: string
+  "retry-interval": number
 }
 
 function installMockTurnstile() {
@@ -42,6 +45,8 @@ function installMockTurnstile() {
       lastOptions?.["error-callback"](errorCode),
     fireExpired: () => lastOptions?.["expired-callback"](),
     fireTimeout: () => lastOptions?.["timeout-callback"](),
+    fireBeforeInteractive: () => lastOptions?.["before-interactive-callback"](),
+    fireAfterInteractive: () => lastOptions?.["after-interactive-callback"](),
     getLastOptions: () => lastOptions,
   }
 }
@@ -80,6 +85,8 @@ describe("useTurnstile", () => {
     expect(mock.render).toHaveBeenCalledTimes(1)
     expect(mock.getLastOptions()?.appearance).toBe("interaction-only")
     expect(mock.getLastOptions()?.execution).toBe("execute")
+    expect(mock.getLastOptions()?.retry).toBe("auto")
+    expect(mock.getLastOptions()?.["retry-interval"]).toBe(1500)
     // #406: the Worker requires Siteverify to echo this action back.
     expect(mock.getLastOptions()?.action).toBe("sfu-session")
     expect(mock.reset).toHaveBeenCalledTimes(1)
@@ -217,8 +224,38 @@ describe("useTurnstile", () => {
 
     await expect(failing).rejects.toThrow("turnstile_error")
     expect(diagnostic).toHaveBeenCalledWith(200500)
-    expect(mock.getLastOptions()?.retry).toBe("never")
+    expect(mock.getLastOptions()?.retry).toBe("auto")
     expect(mock.execute).toHaveBeenCalledTimes(1)
+  })
+
+  it("tracks interactive challenge state so the widget container can stay visible", async () => {
+    const { result } = renderHook(() => useTurnstile())
+    attachContainer(result)
+    expect(result.current.interactive).toBe(false)
+
+    let tokenPromise: Promise<string> | undefined
+    act(() => {
+      tokenPromise = result.current.requestToken()
+    })
+    await waitFor(() => expect(mock.execute).toHaveBeenCalledTimes(1))
+    expect(result.current.interactive).toBe(false)
+
+    act(() => {
+      mock.fireBeforeInteractive()
+    })
+    expect(result.current.interactive).toBe(true)
+
+    act(() => {
+      mock.fireAfterInteractive()
+    })
+    expect(result.current.interactive).toBe(false)
+
+    act(() => {
+      mock.fireBeforeInteractive()
+      mock.fireSuccess("token-after-interactive")
+    })
+    await expect(tokenPromise).resolves.toBe("token-after-interactive")
+    expect(result.current.interactive).toBe(false)
   })
 
   it("rejects on expired-callback and on timeout-callback, each renders a fresh widget next time", async () => {
