@@ -3,7 +3,7 @@ import { join } from "node:path"
 
 import type { ReactNode } from "react"
 
-import { render, screen, within } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
 vi.mock("next/head", () => ({
@@ -266,6 +266,32 @@ describe("Consumer discovery pages", () => {
     ])
   })
 
+  it("developers page leads with the installer and a copyable one-paste Agent prompt", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.assign(navigator, { clipboard: { writeText } })
+
+    const { container } = render(<DevelopersPage />)
+    const text = container.textContent ?? ""
+    expect(text).toContain("install-agent.sh")
+    expect(text).toContain("FREE4CHAT_AGENT_VERSION")
+    expect(text.indexOf("install-agent.sh")).toBeLessThan(
+      text.indexOf("$ free4chat-agent room create --agent pi --name Pi")
+    )
+
+    const prompt =
+      "Read https://www.free4.chat/agent.md, install the official free4chat-agent Runtime for this OS/arch, create a temporary Free4Chat Room, and print the browser Room URL so I can join."
+    const copyBlock = screen.getByTestId("developer-agent-bootstrap-copy")
+    expect(copyBlock.textContent).toContain(prompt)
+
+    fireEvent.click(
+      within(copyBlock).getByRole("button", { name: "Copy prompt" })
+    )
+    expect(writeText).toHaveBeenCalledWith(prompt)
+    expect(await within(copyBlock).findByRole("status")).toHaveTextContent(
+      /copied/i
+    )
+  })
+
   it("has no broken internal links across the marketing pages", () => {
     const components = [
       Home,
@@ -301,6 +327,64 @@ describe("public verification and social assets", () => {
         "utf-8"
       )
     ).toBe("free4chat-apps-indexnow-2026")
+  })
+
+  it("publishes an RFC 9116 security.txt with Contact and Expires fields", () => {
+    const securityTxt = readFileSync(
+      join(ROOT, "public/.well-known/security.txt"),
+      "utf-8"
+    )
+    const fields = new Map(
+      securityTxt
+        .split(/\r?\n/)
+        .filter((line) => line.includes(":"))
+        .map((line) => {
+          const index = line.indexOf(":")
+          return [line.slice(0, index).trim(), line.slice(index + 1).trim()]
+        })
+    )
+    expect(fields.get("Contact")).toBe("mailto:hello@free4.chat")
+    expect(fields.get("Expires")).toMatch(
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/
+    )
+    expect(fields.get("Canonical")).toBe(
+      `${SITE_ORIGIN}/.well-known/security.txt`
+    )
+    expect(fields.get("Policy")).toBe(
+      "https://github.com/i365dev/free4chat/blob/cf-sfu/SECURITY.md"
+    )
+  })
+
+  it("ships SECURITY.md with the private contact and in-scope boundaries", () => {
+    const policy = readFileSync(join(ROOT, "../SECURITY.md"), "utf-8")
+    expect(policy).toContain("hello@free4.chat")
+    expect(policy).toContain("The supported production branch is `cf-sfu`.")
+    expect(policy).toContain("Qedix by Qohere")
+    expect(policy).toContain("085d8866")
+    for (const scope of [
+      "https://www.free4.chat",
+      "https://room-apps.free4.chat",
+      "RoomAppHost",
+      "RoomSession",
+      "free4chat-agent",
+      "?id=<room>",
+    ]) {
+      expect(policy).toContain(scope)
+    }
+  })
+
+  it("pins the developers page and agent-room doc to the canonical agent.md Runtime version", () => {
+    const agentDoc = readFileSync(join(ROOT, "public/agent.md"), "utf-8")
+    const expectedVersion = agentDoc.match(/expected_version="([^"]+)"/)?.[1]
+    expect(expectedVersion).toBeTruthy()
+    for (const file of [
+      "src/pages/developers.tsx",
+      "../docs/en/getting-started/agent-room.md",
+    ]) {
+      expect(readFileSync(join(ROOT, file), "utf-8")).toContain(
+        `expected_version="${expectedVersion}"`
+      )
+    }
   })
 
   it("ships a 1200x630 og-card PNG under 100 KB", () => {

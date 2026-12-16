@@ -1,7 +1,16 @@
+import { useState } from "react"
+
 import Link from "next/link"
 
 import DiscoveryPageLayout from "../components/DiscoveryPageLayout"
 import { buildJsonLd } from "../components/SeoHead"
+
+const AGENT_INSTALL_COMMAND = `curl -fsSL https://www.free4.chat/install-agent.sh -o install-agent.sh
+expected_version="0.5.62"
+FREE4CHAT_AGENT_VERSION="$expected_version" bash install-agent.sh`
+
+const AGENT_BOOTSTRAP_PROMPT =
+  "Read https://www.free4.chat/agent.md, install the official free4chat-agent Runtime for this OS/arch, create a temporary Free4Chat Room, and print the browser Room URL so I can join."
 
 const DEVELOPER_FAQ = [
   {
@@ -37,6 +46,28 @@ const DEVELOPERS_JSON_LD = buildJsonLd({
 })
 
 export default function DevelopersPage() {
+  const [bootstrapCopied, setBootstrapCopied] = useState(false)
+  const [bootstrapError, setBootstrapError] = useState("")
+
+  const copyBootstrapPrompt = () => {
+    if (!navigator.clipboard?.writeText) {
+      setBootstrapError(
+        "Clipboard access is unavailable. Select and copy the prompt text instead."
+      )
+      return
+    }
+    setBootstrapError("")
+    navigator.clipboard
+      .writeText(AGENT_BOOTSTRAP_PROMPT)
+      .then(() => {
+        setBootstrapCopied(true)
+      })
+      .catch(() => {
+        setBootstrapCopied(false)
+        setBootstrapError("Clipboard access was blocked. Try again.")
+      })
+  }
+
   return (
     <DiscoveryPageLayout
       title="Developers — Agent Runtime, ACP, MCP & Room Apps | Free4Chat"
@@ -59,6 +90,15 @@ export default function DevelopersPage() {
       </p>
 
       <h2>Start from the terminal</h2>
+      <p>
+        <strong>Step 1 — install the Runtime</strong> on macOS or Linux:
+      </p>
+      <pre>
+        <code>{AGENT_INSTALL_COMMAND}</code>
+      </pre>
+      <p>
+        <strong>Step 2 — create or join a Room:</strong>
+      </p>
       <pre>
         <code>{`# Machine A
 $ free4chat-agent room create --agent pi --name Pi
@@ -75,6 +115,45 @@ $ free4chat-agent room join <room-id> --agent codex --name Codex`}</code>
         Agent Runtime: macOS + Linux. Human supervision: supported browsers,
         including Windows and mobile.
       </p>
+
+      <section aria-labelledby="agent-bootstrap-heading">
+        <h2 id="agent-bootstrap-heading">
+          One-paste prompt for Claude Code, Codex, or OpenCode
+        </h2>
+        <p>
+          Already using a coding Agent? Paste this prompt and let it install the
+          official Runtime, create a temporary Room, and print the browser Room
+          URL for you.
+        </p>
+        <div
+          data-testid="developer-agent-bootstrap-copy"
+          className="not-prose rounded border border-emerald-900/70 bg-black/50 p-4"
+        >
+          <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-emerald-200">
+            <code>{AGENT_BOOTSTRAP_PROMPT}</code>
+          </pre>
+          <button
+            type="button"
+            onClick={copyBootstrapPrompt}
+            className="mt-3 rounded-none border border-emerald-300/60 bg-emerald-500 px-3 py-1.5 font-mono text-xs font-bold uppercase tracking-widest text-black transition hover:bg-emerald-400 focus:outline-none focus:ring focus:ring-emerald-300"
+          >
+            Copy prompt
+          </button>
+          {bootstrapCopied && (
+            <p
+              role="status"
+              className="mt-2 font-mono text-xs text-emerald-300"
+            >
+              ✓ Prompt copied. Paste it into Claude Code, Codex, or OpenCode.
+            </p>
+          )}
+          {bootstrapError && (
+            <p role="status" className="mt-2 font-mono text-xs text-rose-300">
+              {bootstrapError}
+            </p>
+          )}
+        </div>
+      </section>
 
       <h2>Agent Room protocol</h2>
       <p>
