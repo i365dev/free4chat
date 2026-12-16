@@ -533,11 +533,7 @@ test("520px phone toolbar controls fit with full labels on one row", async ({
 }, testInfo) => {
   test.skip(testInfo.project.name !== "webkit-phone-roomy")
   await installMediaShim(page)
-  await openLocalRoom(
-    page,
-    `toolbar-roomy-${Date.now().toString(36)}`,
-    "Alice"
-  )
+  await openLocalRoom(page, `toolbar-roomy-${Date.now().toString(36)}`, "Alice")
   await enterLocalRoom(page, "Alice")
 
   const toolbar = page.getByTestId("room-header-toolbar")
