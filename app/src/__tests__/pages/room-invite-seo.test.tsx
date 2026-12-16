@@ -16,7 +16,20 @@ const routerState = vi.hoisted(() => ({
   push: vi.fn(),
 }))
 
+const analyticsMocks = vi.hoisted(() => ({
+  gtagEvent: vi.fn(),
+  umamiEvent: vi.fn(),
+}))
+
 vi.mock("next/router", () => ({ useRouter: () => routerState }))
+vi.mock("../../common/utils", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../common/utils")>()
+  return {
+    ...actual,
+    gtagEvent: analyticsMocks.gtagEvent,
+    umamiEvent: analyticsMocks.umamiEvent,
+  }
+})
 vi.mock("next/head", () => ({
   default: ({ children }: { children?: ReactNode }) => <>{children}</>,
 }))
@@ -60,6 +73,8 @@ describe("Room invite SSR metadata and auto-admit", () => {
     routerState.isReady = false
     routerState.query = {}
     routerState.push.mockReset()
+    analyticsMocks.gtagEvent.mockReset()
+    analyticsMocks.umamiEvent.mockReset()
     window.localStorage.removeItem("rooms")
   })
 
@@ -184,6 +199,23 @@ describe("Room invite SSR metadata and auto-admit", () => {
     )
   })
 
+  it("never reflects an unsanitized router query id in SSR metadata", () => {
+    routerState.query = { id: "../evil room name", app: "Bad App!" }
+    render(<Room />)
+    expect(document.title).not.toContain("evil")
+    expect(document.title.trim().length).toBeGreaterThan(0)
+    expect(metaContent('meta[name="description"]')).not.toContain("evil")
+    expect(metaContent('meta[property="og:title"]')).toBe(document.title)
+    expect(metaContent('meta[property="og:description"]')).not.toContain("evil")
+    expect(metaContent('meta[name="twitter:title"]')).toBe(document.title)
+    expect(metaContent('meta[name="twitter:description"]')).not.toContain(
+      "evil"
+    )
+    expect(metaContent('meta[property="og:image"]')).toBe(
+      "https://www.free4.chat/og-card.png"
+    )
+  })
+
   it("auto-admits a cold invitee with a generated name and supports inline rename", async () => {
     routerState.isReady = true
     routerState.query = { id: "invite-room", app: "wavelength" }
@@ -219,6 +251,8 @@ describe("Room invite SSR metadata and auto-admit", () => {
       roomName: "invite-room",
       nickName: "Nova Star",
     })
+    expect(analyticsMocks.gtagEvent).toHaveBeenCalledTimes(1)
+    expect(analyticsMocks.umamiEvent).toHaveBeenCalledTimes(1)
   })
 
   it("reuses an existing browser Room nickname without a modal", async () => {

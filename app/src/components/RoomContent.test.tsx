@@ -8600,6 +8600,16 @@ describe("RoomContent — invitee funnel and Stage presence", () => {
     expect(retry).toHaveTextContent("Retry verification")
     fireEvent.click(retry)
     expect(retryVerification).toHaveBeenCalledTimes(1)
+    expect(screen.queryByTestId("turnstile-slow-retry")).toBeNull()
+
+    act(() => {
+      vi.advanceTimersByTime(7999)
+    })
+    expect(screen.queryByTestId("turnstile-slow-retry")).toBeNull()
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+    expect(screen.getByTestId("turnstile-slow-retry")).toBeInTheDocument()
   })
 
   it("renames the participant inline from the Room header", () => {

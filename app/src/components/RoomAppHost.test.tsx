@@ -1864,6 +1864,7 @@ describe("RoomAppHost App-instance transport lifetime", () => {
     const onInvite = vi.fn().mockResolvedValue(true)
     const inviteUrl = "https://www.free4.chat/room?id=test-room&app=test-app"
     const originalWidth = window.innerWidth
+    Object.assign(navigator, { share: vi.fn().mockResolvedValue(undefined) })
     try {
       window.innerWidth = 1024
       const rendered = render(
@@ -1896,6 +1897,42 @@ describe("RoomAppHost App-instance transport lifetime", () => {
         within(popover).getByTestId("room-app-invite-qr-svg")
       ).toBeInTheDocument()
       expect(popover).toHaveTextContent(inviteUrl)
+      rendered.unmount()
+    } finally {
+      delete (navigator as { share?: unknown }).share
+      window.innerWidth = originalWidth
+    }
+  })
+
+  it("does not duplicate the header Share control when navigator.share is unavailable", () => {
+    setProductionRoomAppCatalog([app])
+    const onInvite = vi.fn().mockResolvedValue(true)
+    const inviteUrl = "https://www.free4.chat/room?id=test-room&app=test-app"
+    const originalWidth = window.innerWidth
+    try {
+      window.innerWidth = 1024
+      const rendered = render(
+        <RoomAppHost
+          app={app}
+          appInstanceId="test-app:room"
+          self={self}
+          participants={participants}
+          subscribe={() => () => undefined}
+          send={() => true}
+          subscribeUnicast={() => () => undefined}
+          subscribeUnicastResults={() => () => undefined}
+          sendUnicast={() => "sent" as const}
+          onClose={() => undefined}
+          onInvite={onInvite}
+          inviteUrl={inviteUrl}
+          isFullscreen={false}
+        />
+      )
+      expect(
+        screen.getByRole("button", { name: "Invite to this activity" })
+      ).toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: "Share Invite" })).toBeNull()
+      expect(screen.getByRole("button", { name: "QR" })).toBeInTheDocument()
       rendered.unmount()
     } finally {
       window.innerWidth = originalWidth

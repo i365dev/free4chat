@@ -385,6 +385,7 @@ export default function RoomContent({
   const [nicknameDraft, setNicknameDraft] = useState(nickName)
   const [mobileMoreToolsOpen, setMobileMoreToolsOpen] = useState(false)
   const [slowVerification, setSlowVerification] = useState(false)
+  const [slowVerificationAttempt, setSlowVerificationAttempt] = useState(0)
   const [peerRoomAppPrompt, setPeerRoomAppPrompt] = useState<{
     sourceParticipantId: string
     appId: string
@@ -589,13 +590,11 @@ export default function RoomContent({
   }, [connectionStatus])
 
   useEffect(() => {
-    if (connectionStatus !== "verifying") {
-      setSlowVerification(false)
-      return
-    }
+    setSlowVerification(false)
+    if (connectionStatus !== "verifying") return
     const timer = window.setTimeout(() => setSlowVerification(true), 8000)
     return () => window.clearTimeout(timer)
-  }, [connectionStatus])
+  }, [connectionStatus, slowVerificationAttempt])
 
   const copyLifecycleDiagnostics = useCallback(async () => {
     const text = roomLifecycleDiagnostics.copyText()
@@ -2744,7 +2743,11 @@ export default function RoomContent({
         <button
           type="button"
           data-testid="turnstile-slow-retry"
-          onClick={retryVerification}
+          onClick={() => {
+            setSlowVerification(false)
+            setSlowVerificationAttempt((attempt) => attempt + 1)
+            retryVerification()
+          }}
           className="rounded border border-amber-500/50 bg-amber-600/30 px-2 py-1 font-medium text-amber-100 hover:bg-amber-600/50 focus:outline-none focus:ring focus:ring-yellow-400"
         >
           Retry verification

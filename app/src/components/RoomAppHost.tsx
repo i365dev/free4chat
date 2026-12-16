@@ -1461,7 +1461,7 @@ export default function RoomAppHost({
               </span>
             </button>
           )}
-          {onInvite && !showSoloInvite && (
+          {onInvite && !showSoloInvite && showShareInvite && (
             <button
               type="button"
               onClick={() => void handleShareInvite("header")}

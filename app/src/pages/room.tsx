@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react"
+import React, { useRef, useState, useEffect } from "react"
 
 import type { GetServerSideProps } from "next"
 import dynamic from "next/dynamic"
@@ -160,6 +160,7 @@ export default function Room({
   // page memory: later App switches in the same acquired Room keep reporting
   // the original acquisition intent alongside the current App id.
   const [acquisitionPage, setAcquisitionPage] = useState<string | undefined>()
+  const joinedRoomIdRef = useRef<string | null>(null)
 
   useEffect(() => {
     if (!router.isReady) return
@@ -202,14 +203,15 @@ export default function Room({
   }, [router.isReady, roomId, roomTypeParam])
 
   useEffect(() => {
-    if (ready && roomName && nickName) {
-      gtagEvent("Room", "Join", roomType, 1)
-      umamiEvent("Room", {
-        type: "Join",
-        roomHash: hashRoom(roomName),
-        roomType,
-      })
-    }
+    if (!ready || !roomName || !nickName) return
+    if (joinedRoomIdRef.current === roomName) return
+    joinedRoomIdRef.current = roomName
+    gtagEvent("Room", "Join", roomType, 1)
+    umamiEvent("Room", {
+      type: "Join",
+      roomHash: hashRoom(roomName),
+      roomType,
+    })
   }, [ready, roomName, nickName, roomType])
 
   const handleRenameParticipant = (nextName: string) => {
@@ -223,7 +225,7 @@ export default function Room({
     }
   }
 
-  const displayRoomId = roomName || roomId
+  const displayRoomId = sanitizeRoomId(roomName || roomId)
   const appMeta = roomAppSocialMeta(initialRoomAppId)
   const pageTitle = appMeta
     ? `${appMeta.label} in Room#${displayRoomId || "Free4Chat"} - Free4Chat`

@@ -701,6 +701,9 @@ export function useSfuChatRoom(
   options: UseSfuChatRoomOptions = {}
 ) {
   const { enabled = true, getTurnstileToken } = options
+  const nickNameRef = useRef(nickName)
+  nickNameRef.current = nickName
+  const previousNickNameRef = useRef(nickName)
   const [participants, setParticipants] = useState<UserInfo[]>([])
   const [messages, setMessages] = useState<Message[]>([])
   const [attachments, setAttachments] = useState<RoomAttachmentProjection[]>([])
@@ -1018,7 +1021,7 @@ export function useSfuChatRoom(
         localAudioTrack && localAudioTrack.readyState === "live"
       )
       list.push({
-        name: local?.name ?? nickName,
+        name: local?.name ?? nickNameRef.current,
         kind: local?.kind ?? "human",
         room: roomName,
         peerId: LOCAL_PEER_ID,
@@ -1083,7 +1086,7 @@ export function useSfuChatRoom(
       })
     }
     setParticipants(list)
-  }, [nickName, roomName])
+  }, [roomName])
 
   const sendSocketMessage = useCallback((message: object): boolean => {
     const socket = websocketRef.current
@@ -1093,6 +1096,27 @@ export function useSfuChatRoom(
     }
     return false
   }, [])
+
+  // Renaming a participant updates the live Room identity in place instead of
+  // rebuilding the WebSocket, PeerConnection, or participantId. The initial
+  // join already carried the name; only a later change needs a rename frame.
+  useEffect(() => {
+    if (previousNickNameRef.current === nickName) return
+    previousNickNameRef.current = nickName
+    const trimmed = nickName.trim()
+    if (!trimmed) return
+    const localId = sessionRef.current?.participantId
+    if (localId) {
+      const localParticipant = participantMapRef.current.get(localId)
+      if (localParticipant) localParticipant.name = trimmed
+      const stateParticipant = roomStateRef.current?.participants.find(
+        (participant) => participant.id === localId
+      )
+      if (stateParticipant) stateParticipant.name = trimmed
+      rebuildParticipants()
+    }
+    sendSocketMessage({ type: "rename", name: trimmed })
+  }, [nickName, rebuildParticipants, sendSocketMessage])
 
   const roomAppChannelKey = useCallback(
     (participantId: string, lane: RoomAppLane) => `${participantId}:${lane}`,
@@ -4810,7 +4834,7 @@ export function useSfuChatRoom(
 
       const body: Record<string, unknown> = {
         room: roomName,
-        name: nickName,
+        name: nickNameRef.current,
         kind: "human",
         turnstileToken,
       }
@@ -4914,7 +4938,6 @@ export function useSfuChatRoom(
       createPeerConnection,
       establishDataChannelTransport,
       getTurnstileToken,
-      nickName,
       publishTrack,
       rebuildParticipants,
       roomName,
@@ -4995,7 +5018,7 @@ export function useSfuChatRoom(
   }, [connectMediaSession, invalidateFreshAdmissionWaits, roomAppDiagnostic])
 
   useEffect(() => {
-    if (!enabled || !roomName || !nickName) return
+    if (!enabled || !roomName || !nickNameRef.current) return
     closingRef.current = false
     roomTerminalRef.current = false
     roomReconnectActiveRef.current = false
@@ -5103,7 +5126,6 @@ export function useSfuChatRoom(
     clearRemoteTrackBindings,
     enabled,
     invalidateFreshAdmissionWaits,
-    nickName,
     reconnectMedia,
     roomName,
     retryRoomConnection,
