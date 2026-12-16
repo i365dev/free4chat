@@ -3596,60 +3596,62 @@ export default function RoomContent({
                   )}
                 </div>
               )}
-              {stageAppVisible && participants.length > 0 && (
-                <div
-                  data-testid="stage-voice-bar"
-                  role="group"
-                  aria-label="Voice presence"
-                  className="scrollbar-thin z-10 flex flex-none items-center gap-1 overflow-x-auto border-b border-gray-800 bg-gray-950/80 px-2 py-1 text-[11px]"
-                >
-                  {participants.slice(0, 4).map((participant) => {
-                    const isSelf = participant.peerId === LOCAL_PEER_ID
-                    return (
-                      <div
-                        key={participant.peerId}
-                        data-testid={`stage-voice-participant-${participant.peerId}`}
-                        data-muted={participant.muteState ? "true" : "false"}
-                        className={`flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 ${
-                          participant.muteState
-                            ? "border-amber-600/40 bg-amber-950/30 text-amber-200"
-                            : "border-emerald-600/40 bg-emerald-950/30 text-emerald-100"
-                        } [&:has([data-speaking=true])]:border-emerald-300 [&:has([data-speaking=true])]:bg-emerald-500/30 [&:has([data-speaking=true])]:text-white`}
-                      >
-                        <AudioVisualizer
-                          audio={participant.audioStream}
-                          muteState={Boolean(participant.muteState)}
-                          size="compact"
-                        />
-                        <span
-                          className="max-w-[7rem] truncate"
-                          title={participant.name}
+              {stageAppVisible &&
+                !isStageAppFullscreen &&
+                participants.length > 0 && (
+                  <div
+                    data-testid="stage-voice-bar"
+                    role="group"
+                    aria-label="Voice presence"
+                    className="scrollbar-thin z-10 flex flex-none items-center gap-1 overflow-x-auto border-b border-gray-800 bg-gray-950/80 px-2 py-1 text-[11px]"
+                  >
+                    {participants.slice(0, 4).map((participant) => {
+                      const isSelf = participant.peerId === LOCAL_PEER_ID
+                      return (
+                        <div
+                          key={participant.peerId}
+                          data-testid={`stage-voice-participant-${participant.peerId}`}
+                          data-muted={participant.muteState ? "true" : "false"}
+                          className={`flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 ${
+                            participant.muteState
+                              ? "border-amber-600/40 bg-amber-950/30 text-amber-200"
+                              : "border-emerald-600/40 bg-emerald-950/30 text-emerald-100"
+                          } [&:has([data-speaking=true])]:border-emerald-300 [&:has([data-speaking=true])]:bg-emerald-500/30 [&:has([data-speaking=true])]:text-white`}
                         >
-                          {participant.name}
-                          {isSelf ? " (ME)" : ""}
-                        </span>
-                        {participant.muteState && (
+                          <AudioVisualizer
+                            audio={participant.audioStream}
+                            muteState={Boolean(participant.muteState)}
+                            size="compact"
+                          />
                           <span
-                            role="img"
-                            aria-label={`${participant.name} is muted`}
-                            title="Muted"
+                            className="max-w-[7rem] truncate"
+                            title={participant.name}
                           >
-                            🔇
+                            {participant.name}
+                            {isSelf ? " (ME)" : ""}
                           </span>
-                        )}
-                      </div>
-                    )
-                  })}
-                  {participants.length > 4 && (
-                    <span
-                      data-testid="stage-voice-overflow"
-                      className="shrink-0 rounded-full border border-gray-700 bg-gray-800 px-1.5 py-0.5 text-gray-300"
-                    >
-                      +{participants.length - 4}
-                    </span>
-                  )}
-                </div>
-              )}
+                          {participant.muteState && (
+                            <span
+                              role="img"
+                              aria-label={`${participant.name} is muted`}
+                              title="Muted"
+                            >
+                              🔇
+                            </span>
+                          )}
+                        </div>
+                      )
+                    })}
+                    {participants.length > 4 && (
+                      <span
+                        data-testid="stage-voice-overflow"
+                        className="shrink-0 rounded-full border border-gray-700 bg-gray-800 px-1.5 py-0.5 text-gray-300"
+                      >
+                        +{participants.length - 4}
+                      </span>
+                    )}
+                  </div>
+                )}
               {/* Resident App hosts: every launched App stays mounted for this
                 browser Room session. Stage navigation only toggles visibility,
                 so hiding one never destroys its iframe or MessagePort. Hidden
