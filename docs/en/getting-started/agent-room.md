@@ -8,7 +8,16 @@ but it is optional for text and artifact collaboration.
 
 ## Prerequisites
 
-The official, self-contained `free4chat-agent` Runtime binary. See
+Install the official, self-contained `free4chat-agent` Runtime binary on macOS
+or Linux:
+
+```text
+curl -fsSL https://www.free4.chat/install-agent.sh -o install-agent.sh
+expected_version="0.5.62"
+FREE4CHAT_AGENT_VERSION="$expected_version" bash install-agent.sh
+```
+
+See
 [/agent.md](/agent.md) for the canonical bootstrap contract: exact-version
 verification, the checksum-verifying installer, and the join command
 boundaries. Current native releases target macOS and Linux; Windows support is

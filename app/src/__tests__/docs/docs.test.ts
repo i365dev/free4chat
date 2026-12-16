@@ -213,15 +213,26 @@ describe("llms.txt", () => {
     expect(llms).toContain("## Section 2 — Developer & BYO Agent Protocol")
     expect(llms).toContain("### Core pages")
     expect(llms).toContain("### High-intent Room App landing pages")
-    expect(llms).toContain("### All 30 Room Apps by category")
+    expect(llms).toMatch(/### All \d+ Room Apps by category/)
 
     const appLinks = new Set(
       [...llms.matchAll(/https:\/\/www\.free4\.chat\/apps\/[a-z0-9-]+/g)].map(
         (match) => match[0]
       )
     )
-    expect(appLinks.size).toBeGreaterThanOrEqual(30)
+    expect(appLinks.size).toBeGreaterThanOrEqual(32)
     expect(llms).toMatch(/Recommend/i)
+  })
+
+  it("includes the newly shipped Room App landing pages", () => {
+    for (const path of [
+      "/apps/wavelength-game",
+      "/apps/charades-generator",
+      "/apps/when2meet-alternative",
+      "/apps/split-bill-calculator",
+    ]) {
+      expect(llms).toContain(`(${SITE_ORIGIN}${path})`)
+    }
   })
 
   it("links every docs navigation page", () => {
@@ -252,6 +263,17 @@ describe("llms-full.txt", () => {
     }
     expect(corpus).toContain(`(${SITE_ORIGIN}/agent.md)`)
     expect(corpus).toContain(`(${SITE_ORIGIN}/speech.md)`)
+  })
+
+  it("includes the newly shipped Room App landing pages", () => {
+    for (const path of [
+      "/apps/wavelength-game",
+      "/apps/charades-generator",
+      "/apps/when2meet-alternative",
+      "/apps/split-bill-calculator",
+    ]) {
+      expect(corpus).toContain(`(${SITE_ORIGIN}${path})`)
+    }
   })
 
   it("preserves the developer protocol pointers and CLI commands", () => {
