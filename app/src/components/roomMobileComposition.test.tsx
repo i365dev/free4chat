@@ -621,4 +621,48 @@ describe("RoomContent — narrow-screen composition", () => {
     })
     expect(await within(soloStrip).findByText("Copied!")).toBeInTheDocument()
   })
+
+  it("collapses secondary tools and hides the people label while a Room App owns the phone Stage", () => {
+    window.innerWidth = PHONE_WIDTH
+    renderRoom({ roomAppsEnabled: true })
+
+    fireEvent.click(screen.getByTestId("stage-apps-launcher"))
+    fireEvent.click(screen.getByTestId("launcher-app-test-app-1"))
+
+    expect(screen.queryByText("People in this Room")).toBeNull()
+    const more = screen.getByTestId("room-mobile-more-tools")
+    expect(more).toHaveTextContent("More ▾")
+    expect(screen.queryByRole("button", { name: "Invite Agent" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Live Transcript" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeVisible()
+    expect(screen.getByTestId("room-mic-control")).toBeVisible()
+
+    fireEvent.click(more)
+    expect(more).toHaveTextContent("More ▴")
+    const panel = screen.getByTestId("room-mobile-more-tools-panel")
+    expect(
+      within(panel).getByRole("button", { name: "Invite Agent" })
+    ).toBeInTheDocument()
+    expect(
+      within(panel).getByRole("button", { name: "Live Transcript" })
+    ).toBeInTheDocument()
+  })
+
+  it("keeps a compact Room mic control in the mobile top bar while viewing Room chat", () => {
+    window.innerWidth = PHONE_WIDTH
+    vi.mocked(baseHookReturn.toggleMicrophone).mockClear()
+    renderRoom()
+
+    expect(screen.getAllByTestId("room-mic-control")).toHaveLength(1)
+    expect(screen.getByTestId("room-mic-control")).toBeVisible()
+
+    fireEvent.click(screen.getByTestId("room-mobile-overflow"))
+    expect(screen.queryByTestId("room-mobile-sheet")).toBeNull()
+    expect(screen.getAllByTestId("room-mic-control")).toHaveLength(1)
+    const control = screen.getByTestId("room-mic-control")
+    expect(control).toBeVisible()
+    expect(control).toHaveTextContent("Enable mic")
+    fireEvent.click(control)
+    expect(baseHookReturn.toggleMicrophone).toHaveBeenCalledTimes(1)
+  })
 })

@@ -707,7 +707,9 @@ export default function RoomAppHost({
   const [copiedSource, setCopiedSource] = useState<"header" | "solo" | null>(
     null
   )
-  const [sharedSource, setSharedSource] = useState<"solo" | null>(null)
+  const [sharedSource, setSharedSource] = useState<"header" | "solo" | null>(
+    null
+  )
   const [qrOpen, setQrOpen] = useState(false)
   const [isDesktopViewport, setIsDesktopViewport] = useState(() =>
     typeof window === "undefined" ? true : window.innerWidth >= 768
@@ -760,14 +762,14 @@ export default function RoomAppHost({
     typeof navigator !== "undefined" && typeof navigator.share === "function"
   const showShareInvite = !isDesktopViewport || shareSupported
 
-  const handleShareInvite = async () => {
+  const handleShareInvite = async (source: "header" | "solo" = "solo") => {
     if (!inviteLink) {
-      await handleInvite("solo")
+      await handleInvite(source)
       return
     }
     const share = typeof navigator !== "undefined" ? navigator.share : undefined
     if (typeof share !== "function") {
-      await handleInvite("solo")
+      await handleInvite(source)
       return
     }
     try {
@@ -778,13 +780,13 @@ export default function RoomAppHost({
       })
       onInviteShared?.()
       setCopiedSource(null)
-      setSharedSource("solo")
+      setSharedSource(source)
       resetInviteFeedbackTimer()
     } catch (err) {
       // Dismissing the OS share sheet is not a copy trigger. Other share
       // failures fall back to the existing clipboard copy path.
       if (err instanceof Error && err.name === "AbortError") return
-      await handleInvite("solo")
+      await handleInvite(source)
     }
   }
 
@@ -1249,6 +1251,9 @@ export default function RoomAppHost({
     if (app.source === "generated") return
     return subscribe((message) => {
       if (!readyRef.current || message.appInstanceId !== appInstanceId) return
+      // Host-owned presence beacons share the Room App transport but are not
+      // part of any curated App's protocol; never hand them to the iframe.
+      if (message.payload.__free4chatHostPresence !== undefined) return
       post({
         type: message.lane,
         appInstanceId,
@@ -1431,7 +1436,7 @@ export default function RoomAppHost({
     >
       <div className="flex flex-none items-center justify-between gap-2 border-b border-gray-800 px-3 py-2 text-xs text-gray-300">
         <span className="min-w-0 truncate">{app.label}</span>
-        <div className="flex flex-none items-center gap-2">
+        <div className="relative flex flex-none items-center gap-2">
           {showReadyStatus ? (
             <span aria-live="polite">
               {failed ? "unavailable" : ready ? "ready" : "connecting…"}
@@ -1455,6 +1460,46 @@ export default function RoomAppHost({
                 {copiedSource === "header" ? "Copied!" : "Invite"}
               </span>
             </button>
+          )}
+          {onInvite && !showSoloInvite && (
+            <button
+              type="button"
+              onClick={() => void handleShareInvite("header")}
+              aria-label="Share Invite"
+              title="Share an invite link for this activity"
+              className="rounded px-2 py-1 text-gray-400 hover:bg-gray-800 hover:text-white"
+            >
+              <span aria-live="polite">
+                {sharedSource === "header" ? "Shared!" : "Share"}
+              </span>
+            </button>
+          )}
+          {onInvite && !showSoloInvite && isDesktopViewport && (
+            <>
+              <button
+                type="button"
+                onClick={() => setQrOpen((open) => !open)}
+                aria-expanded={qrOpen}
+                aria-label="QR"
+                title="Show invite QR code"
+                className="rounded px-2 py-1 text-gray-400 hover:bg-gray-800 hover:text-white"
+              >
+                QR
+              </button>
+              {qrOpen && (
+                <div
+                  data-testid="room-app-invite-qr"
+                  role="dialog"
+                  aria-label="Invite QR code"
+                  className="absolute right-0 top-full z-50 mt-1 rounded-lg border border-gray-700 bg-white p-2 shadow-xl"
+                >
+                  <InviteQrCode value={inviteLink} />
+                  <p className="mt-1 max-w-[180px] break-all text-center text-[10px] text-gray-800">
+                    {inviteLink}
+                  </p>
+                </div>
+              )}
+            </>
           )}
           <button
             type="button"
@@ -1490,7 +1535,7 @@ export default function RoomAppHost({
             {showShareInvite && (
               <button
                 type="button"
-                onClick={() => void handleShareInvite()}
+                onClick={() => void handleShareInvite("solo")}
                 aria-label="Share Invite"
                 className="whitespace-nowrap rounded border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 font-medium text-emerald-200 hover:bg-emerald-500/25"
               >

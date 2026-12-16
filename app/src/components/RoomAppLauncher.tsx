@@ -48,13 +48,228 @@ const DESKTOP_MIN_LAUNCHER_WIDTH = 320
 const DESKTOP_MAX_LAUNCHER_WIDTH = 384
 const DESKTOP_MAX_LAUNCHER_HEIGHT = 420
 
+type RoomAppCategoryId = "party" | "decisions" | "boards" | "timers" | "more"
+
+interface RoomAppLauncherMeta {
+  category: Exclude<RoomAppCategoryId, "more">
+  aliases: readonly string[]
+}
+
+const ROOM_APP_CATEGORIES: readonly {
+  id: Exclude<RoomAppCategoryId, "more">
+  label: string
+}[] = [
+  { id: "party", label: "Party & Games" },
+  { id: "decisions", label: "Polls & Decisions" },
+  { id: "boards", label: "Boards & Collaboration" },
+  { id: "timers", label: "Timers & Dev" },
+]
+
+const MORE_APPS_CATEGORY = { id: "more" as const, label: "More Apps" }
+
+/**
+ * Bounded presentation metadata for the curated catalog: a category for the
+ * launcher sections and a small set of plain-language search aliases. Unknown
+ * future catalog ids stay launchable and fall into `More Apps`.
+ */
+const ROOM_APP_LAUNCHER_META: Readonly<Record<string, RoomAppLauncherMeta>> = {
+  undercover: {
+    category: "party",
+    aliases: [
+      "imposter",
+      "impostor",
+      "spy",
+      "werewolf",
+      "mafia",
+      "social deduction",
+      "secret word",
+    ],
+  },
+  "draw-and-guess": {
+    category: "party",
+    aliases: [
+      "pictionary",
+      "skribbl",
+      "skribbl.io",
+      "drawing",
+      "draw",
+      "guess",
+    ],
+  },
+  charades: {
+    category: "party",
+    aliases: ["heads up", "headsup", "act", "acting", "mime"],
+  },
+  wavelength: {
+    category: "party",
+    aliases: ["spectrum", "dial", "psychic", "telepathy", "wavelength"],
+  },
+  bingo: { category: "party", aliases: ["lotto", "cards", "numbers"] },
+  "wiki-race": {
+    category: "party",
+    aliases: ["wikipedia", "race", "trivia", "link hopping"],
+  },
+  chess: {
+    category: "party",
+    aliases: ["chessboard", "checkmate", "board game"],
+  },
+  "random-wheel": {
+    category: "party",
+    aliases: ["spinner", "name picker", "wheel", "random pick", "picker"],
+  },
+  "random-teams": {
+    category: "party",
+    aliases: ["teams", "group maker", "shuffle", "split teams"],
+  },
+  bracket: {
+    category: "party",
+    aliases: ["tournament", "elimination", "bracket maker"],
+  },
+  icebreakers: {
+    category: "party",
+    aliases: ["conversation", "prompts", "warmup", "questions"],
+  },
+  squaretato: { category: "party", aliases: ["square", "potato", "game"] },
+  "arena-shooter": {
+    category: "party",
+    aliases: ["shooter", "arena", "battle", "game"],
+  },
+  buzzer: {
+    category: "party",
+    aliases: ["quiz", "trivia", "classroom", "first to buzz"],
+  },
+  "typing-race": {
+    category: "party",
+    aliases: ["typing", "speed", "keyboard", "race"],
+  },
+  "tier-list": {
+    category: "decisions",
+    aliases: ["ranking", "tier", "tierlist", "rank"],
+  },
+  "planning-poker": {
+    category: "decisions",
+    aliases: ["poker", "estimation", "story points", "agile", "scrum"],
+  },
+  availability: {
+    category: "decisions",
+    aliases: ["when2meet", "schedule", "scheduler", "meeting time", "calendar"],
+  },
+  expense: {
+    category: "decisions",
+    aliases: ["split bill", "settle", "expense splitter", "bill", "money"],
+  },
+  "live-qa": {
+    category: "decisions",
+    aliases: ["q&a", "questions", "audience", "qa"],
+  },
+  "live-poll": {
+    category: "decisions",
+    aliases: ["poll", "vote", "voting", "survey"],
+  },
+  "live-word-cloud": {
+    category: "decisions",
+    aliases: ["word cloud", "words", "audience", "brainstorm"],
+  },
+  "trip-planner": {
+    category: "decisions",
+    aliases: ["trip", "travel", "itinerary", "vacation", "group trip planner"],
+  },
+  whiteboard: {
+    category: "boards",
+    aliases: ["canvas", "draw", "sketch", "board", "ai whiteboard"],
+  },
+  "shared-pad": {
+    category: "boards",
+    aliases: ["notepad", "notes", "text", "pad", "collab"],
+  },
+  "shared-mermaid": {
+    category: "boards",
+    aliases: ["mermaid", "diagram", "flowchart", "sequence", "mermaid editor"],
+  },
+  "temporary-kanban": {
+    category: "boards",
+    aliases: ["kanban", "tasks", "board", "todo", "kanban board"],
+  },
+  retro: {
+    category: "boards",
+    aliases: ["retrospective", "retro board", "reflection", "sprint"],
+  },
+  "beat-machine": {
+    category: "boards",
+    aliases: ["beat", "music", "sequencer", "drums", "beat maker"],
+  },
+  pomodoro: {
+    category: "timers",
+    aliases: ["timer", "focus", "pomodoro timer", "study"],
+  },
+  "meeting-timer": {
+    category: "timers",
+    aliases: ["timer", "meeting", "countdown", "agenda"],
+  },
+  "code-workspace": {
+    category: "timers",
+    aliases: ["code", "editor", "scratchpad", "pair programming", "snippet"],
+  },
+}
+
+function launcherMetaFor(appId: string): RoomAppLauncherMeta | undefined {
+  return Object.hasOwn(ROOM_APP_LAUNCHER_META, appId)
+    ? ROOM_APP_LAUNCHER_META[appId]
+    : undefined
+}
+
+function categoryForApp(appId: string): RoomAppCategoryId {
+  return launcherMetaFor(appId)?.category ?? "more"
+}
+
 function matchesQuery(app: RoomAppDefinition, query: string): boolean {
   const needle = query.trim().toLowerCase()
   if (needle.length === 0) return true
-  return (
+  if (
     app.label.toLowerCase().includes(needle) ||
     app.id.toLowerCase().includes(needle)
   )
+    return true
+  const aliases = launcherMetaFor(app.id)?.aliases ?? []
+  return aliases.some((alias) => alias.toLowerCase().includes(needle))
+}
+
+function groupAppsByCategory(apps: readonly RoomAppDefinition[]): Array<{
+  id: RoomAppCategoryId
+  label: string
+  apps: RoomAppDefinition[]
+}> {
+  const buckets = new Map<RoomAppCategoryId, RoomAppDefinition[]>()
+  for (const app of apps) {
+    const category = categoryForApp(app.id)
+    const bucket = buckets.get(category)
+    if (bucket) bucket.push(app)
+    else buckets.set(category, [app])
+  }
+  const groups: Array<{
+    id: RoomAppCategoryId
+    label: string
+    apps: RoomAppDefinition[]
+  }> = []
+  for (const category of ROOM_APP_CATEGORIES) {
+    const categoryApps = buckets.get(category.id)
+    if (categoryApps && categoryApps.length > 0) {
+      groups.push({
+        id: category.id,
+        label: category.label,
+        apps: categoryApps,
+      })
+    }
+  }
+  const moreApps = buckets.get("more")
+  if (moreApps && moreApps.length > 0) {
+    groups.push({
+      id: MORE_APPS_CATEGORY.id,
+      label: MORE_APPS_CATEGORY.label,
+      apps: moreApps,
+    })
+  }
+  return groups
 }
 
 /**
@@ -190,11 +405,28 @@ export default function RoomAppLauncher({
     () => results.filter((app) => !recentSet.has(app.id)),
     [results, recentSet]
   )
+  const isSearching = query.trim().length > 0
+  const categoryGroups = useMemo(
+    () => groupAppsByCategory(allResults),
+    [allResults]
+  )
+  // Keyboard navigation follows the rendered order. With an empty search that
+  // is Recent first, then the categorized catalog; while searching it stays
+  // the flat recency-then-catalog result list.
+  const displayResults = useMemo(
+    () =>
+      isSearching
+        ? results
+        : [...recentResults, ...categoryGroups.flatMap((group) => group.apps)],
+    [categoryGroups, isSearching, recentResults, results]
+  )
   const activeOptionIndex =
-    results.length > 0 ? Math.min(activeIndex, results.length - 1) : -1
+    displayResults.length > 0
+      ? Math.min(activeIndex, displayResults.length - 1)
+      : -1
   const activeOptionId =
     activeOptionIndex >= 0
-      ? `room-app-option-${results[activeOptionIndex].id}`
+      ? `room-app-option-${displayResults[activeOptionIndex].id}`
       : undefined
 
   const anchorElement = anchorRef.current
@@ -236,12 +468,12 @@ export default function RoomAppLauncher({
   }, [anchorElement, onClose])
 
   useEffect(() => {
-    if (activeIndex > results.length - 1) setActiveIndex(0)
-  }, [activeIndex, results.length])
+    if (activeIndex > displayResults.length - 1) setActiveIndex(0)
+  }, [activeIndex, displayResults.length])
 
   const handleSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (results.length === 0) return
-    const last = results.length - 1
+    if (displayResults.length === 0) return
+    const last = displayResults.length - 1
     if (event.key === "ArrowDown") {
       event.preventDefault()
       setActiveIndex((current) => Math.min(current + 1, last))
@@ -264,13 +496,13 @@ export default function RoomAppLauncher({
     }
     if (event.key === "Enter") {
       event.preventDefault()
-      onSelect(results[Math.min(activeIndex, last)].id)
+      onSelect(displayResults[Math.min(activeIndex, last)].id)
     }
   }
 
   const renderOption = (app: RoomAppDefinition) => {
     const isActive = app.id === activeAppId
-    const isHighlighted = results[activeOptionIndex]?.id === app.id
+    const isHighlighted = displayResults[activeOptionIndex]?.id === app.id
     return (
       <li key={app.id} role="presentation">
         <button
@@ -368,7 +600,7 @@ export default function RoomAppLauncher({
           data-testid="room-app-search-results"
           className="scrollbar-thin mt-2 min-h-0 flex-1 overflow-y-auto"
         >
-          {results.length === 0 ? (
+          {displayResults.length === 0 ? (
             <p
               data-testid="room-app-search-empty"
               className="px-1 py-2 text-gray-400"
@@ -385,14 +617,30 @@ export default function RoomAppLauncher({
                   <ul>{recentResults.map(renderOption)}</ul>
                 </div>
               )}
-              {allResults.length > 0 && (
-                <div data-testid="room-app-launcher-all">
-                  <p className="px-1 pb-1 pt-2 text-[10px] uppercase tracking-wide text-gray-500">
-                    All apps
-                  </p>
-                  <ul>{allResults.map(renderOption)}</ul>
-                </div>
-              )}
+              {isSearching
+                ? allResults.length > 0 && (
+                    <div data-testid="room-app-launcher-all">
+                      <p className="px-1 pb-1 pt-2 text-[10px] uppercase tracking-wide text-gray-500">
+                        All apps
+                      </p>
+                      <ul>{allResults.map(renderOption)}</ul>
+                    </div>
+                  )
+                : categoryGroups.length > 0 && (
+                    <div data-testid="room-app-launcher-all">
+                      {categoryGroups.map((group) => (
+                        <div
+                          key={group.id}
+                          data-testid={`room-app-launcher-category-${group.id}`}
+                        >
+                          <p className="px-1 pb-1 pt-2 text-[10px] uppercase tracking-wide text-gray-500">
+                            {group.label}
+                          </p>
+                          <ul>{group.apps.map(renderOption)}</ul>
+                        </div>
+                      ))}
+                    </div>
+                  )}
             </>
           )}
         </div>

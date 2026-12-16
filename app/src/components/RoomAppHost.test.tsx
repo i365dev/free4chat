@@ -1794,6 +1794,114 @@ describe("RoomAppHost App-instance transport lifetime", () => {
     rendered.unmount()
   })
 
+  it("drops host-presence beacons before forwarding to the curated App iframe", () => {
+    setProductionRoomAppCatalog([app])
+    vi.stubGlobal("MessageChannel", TestMessageChannel)
+    let listener: ((message: RoomAppTransportEnvelope) => void) | undefined
+    const rendered = render(
+      <RoomAppHost
+        app={app}
+        appInstanceId="test-app:room"
+        self={self}
+        participants={[self]}
+        subscribe={(next) => {
+          listener = next
+          return () => undefined
+        }}
+        send={() => true}
+        subscribeUnicast={() => () => undefined}
+        subscribeUnicastResults={() => () => undefined}
+        sendUnicast={() => "sent" as const}
+        onClose={() => undefined}
+      />
+    )
+    const iframe = screen.getByTestId("room-app-iframe") as HTMLIFrameElement
+    const frameWindow = { postMessage: vi.fn() }
+    Object.defineProperty(iframe, "contentWindow", { value: frameWindow })
+    fireEvent.load(iframe)
+    const bootstrap = frameWindow.postMessage.mock.calls[0][0]
+    const port = lastChannel!.port1
+    act(() => {
+      port.emit({
+        type: "ready",
+        appInstanceId: "test-app:room",
+        handshakeToken: bootstrap.handshakeToken,
+      })
+    })
+    port.postMessage.mockClear()
+
+    act(() => {
+      listener?.({
+        protocolVersion: 1,
+        appInstanceId: "test-app:room",
+        lane: "reliable",
+        sourceParticipantId: "human-b",
+        payload: { __free4chatHostPresence: "open", appId: "test-app" },
+      })
+    })
+    expect(port.postMessage).not.toHaveBeenCalled()
+
+    act(() => {
+      listener?.({
+        protocolVersion: 1,
+        appInstanceId: "test-app:room",
+        lane: "reliable",
+        sourceParticipantId: "human-b",
+        payload: { type: "tick", at: 2 },
+      })
+    })
+    expect(port.postMessage).toHaveBeenCalledWith({
+      type: "reliable",
+      appInstanceId: "test-app:room",
+      sourceParticipantId: "human-b",
+      payload: { type: "tick", at: 2 },
+    })
+    rendered.unmount()
+  })
+
+  it("keeps Share and QR invite controls in the header for 2+ Humans", () => {
+    setProductionRoomAppCatalog([app])
+    const onInvite = vi.fn().mockResolvedValue(true)
+    const inviteUrl = "https://www.free4.chat/room?id=test-room&app=test-app"
+    const originalWidth = window.innerWidth
+    try {
+      window.innerWidth = 1024
+      const rendered = render(
+        <RoomAppHost
+          app={app}
+          appInstanceId="test-app:room"
+          self={self}
+          participants={participants}
+          subscribe={() => () => undefined}
+          send={() => true}
+          subscribeUnicast={() => () => undefined}
+          subscribeUnicastResults={() => () => undefined}
+          sendUnicast={() => "sent" as const}
+          onClose={() => undefined}
+          onInvite={onInvite}
+          inviteUrl={inviteUrl}
+          isFullscreen={false}
+        />
+      )
+      expect(screen.queryByTestId("room-app-solo-invite")).toBeNull()
+      expect(
+        screen.getByRole("button", { name: "Invite to this activity" })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: "Share Invite" })
+      ).toBeInTheDocument()
+      fireEvent.click(screen.getByRole("button", { name: "QR" }))
+      const popover = screen.getByTestId("room-app-invite-qr")
+      expect(
+        within(popover).getByTestId("room-app-invite-qr-svg")
+      ).toBeInTheDocument()
+      expect(popover).toHaveTextContent(inviteUrl)
+      rendered.unmount()
+    } finally {
+      window.innerWidth = originalWidth
+    }
+  })
+
   it("toggles a client-side QR popover on desktop and keeps QR off mobile", () => {
     setProductionRoomAppCatalog([app])
     const onInvite = vi.fn().mockResolvedValue(true)

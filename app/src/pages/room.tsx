@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react"
 
+import type { GetServerSideProps } from "next"
 import dynamic from "next/dynamic"
 import Head from "next/head"
 import { useRouter } from "next/router"
@@ -18,34 +19,147 @@ const RoomContent = dynamic(() => import("../components/RoomContent"), {
   ssr: false,
 })
 
+const SITE_ORIGIN = "https://www.free4.chat"
+const DEFAULT_SOCIAL_IMAGE = `${SITE_ORIGIN}/og-card.png`
+const ROOM_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
+
+interface RoomAppSocialMeta {
+  label: string
+  ogSlug: string
+}
+
+/**
+ * Zero-network social metadata for the curated Room App catalog. Invite links
+ * are rendered server-side without consulting the Lab catalog or a Durable
+ * Object: an exact, bounded dictionary lookup is enough to give each shared
+ * activity its own rich preview card.
+ */
+export const ROOM_APP_SOCIAL_META: Readonly<Record<string, RoomAppSocialMeta>> =
+  Object.freeze({
+    undercover: { label: "Undercover & Imposter", ogSlug: "undercover" },
+    "draw-and-guess": { label: "Draw & Guess", ogSlug: "draw-and-guess" },
+    charades: { label: "Charades", ogSlug: "charades-generator" },
+    wavelength: {
+      label: "Spectrum Dial (Wavelength)",
+      ogSlug: "wavelength-game",
+    },
+    bingo: { label: "Bingo", ogSlug: "bingo" },
+    "wiki-race": { label: "Wiki Race", ogSlug: "wiki-race" },
+    chess: { label: "Chess", ogSlug: "chess-with-friends" },
+    "random-wheel": { label: "Random Wheel", ogSlug: "random-wheel" },
+    "random-teams": { label: "Random Teams", ogSlug: "random-teams" },
+    bracket: { label: "Bracket", ogSlug: "bracket" },
+    icebreakers: { label: "Icebreakers", ogSlug: "icebreakers" },
+    squaretato: { label: "Squaretato", ogSlug: "squaretato" },
+    "arena-shooter": { label: "Arena Shooter", ogSlug: "arena-shooter" },
+    buzzer: { label: "Quiz Buzzer", ogSlug: "buzzer" },
+    "typing-race": { label: "Typing Race", ogSlug: "typing-race" },
+    "tier-list": { label: "Tier List", ogSlug: "tier-list" },
+    "planning-poker": { label: "Planning Poker", ogSlug: "planning-poker" },
+    availability: {
+      label: "Availability Scheduler",
+      ogSlug: "when2meet-alternative",
+    },
+    expense: { label: "Expense Splitter", ogSlug: "split-bill-calculator" },
+    "live-qa": { label: "Live Q&A", ogSlug: "live-qa" },
+    "live-poll": { label: "Live Poll", ogSlug: "live-poll" },
+    "live-word-cloud": { label: "Live Word Cloud", ogSlug: "live-word-cloud" },
+    "trip-planner": {
+      label: "Group Trip Planner",
+      ogSlug: "group-trip-planner",
+    },
+    whiteboard: { label: "Whiteboard", ogSlug: "whiteboard" },
+    "shared-pad": { label: "Shared Pad", ogSlug: "shared-pad" },
+    "shared-mermaid": {
+      label: "Mermaid Diagram Editor",
+      ogSlug: "mermaid-editor",
+    },
+    "temporary-kanban": { label: "Kanban Board", ogSlug: "kanban-board" },
+    retro: { label: "Retrospective", ogSlug: "retro" },
+    "beat-machine": {
+      label: "Collaborative Beat Maker",
+      ogSlug: "collaborative-beat-maker",
+    },
+    pomodoro: { label: "Pomodoro", ogSlug: "pomodoro" },
+    "meeting-timer": { label: "Meeting Timer", ogSlug: "meeting-timer" },
+    "code-workspace": { label: "Code Workspace", ogSlug: "code-workspace" },
+  })
+
 /** The query value that opened this Room, resolved only to a validated App id. */
 export function launchedRoomAppId(value: unknown): string | undefined {
   return isValidRoomAppId(value) ? value : undefined
 }
 
-export default function Room() {
+/** Accept only a bounded, URL-safe Room id for SSR metadata. */
+export function sanitizeRoomId(value: unknown): string {
+  return typeof value === "string" && ROOM_ID_PATTERN.test(value) ? value : ""
+}
+
+function humanizeRoomAppId(appId: string): string {
+  return appId
+    .split("-")
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ")
+}
+
+/**
+ * Resolve an App id to its social label and preview slug. Unknown but
+ * syntactically valid future App ids still get a humanized label and the
+ * default Free4Chat card instead of breaking the invite preview.
+ */
+export function roomAppSocialMeta(
+  appId: string | undefined
+): { label: string; ogSlug: string | null } | undefined {
+  if (!appId || !isValidRoomAppId(appId)) return undefined
+  if (Object.hasOwn(ROOM_APP_SOCIAL_META, appId)) {
+    const known = ROOM_APP_SOCIAL_META[appId]
+    return { label: known.label, ogSlug: known.ogSlug }
+  }
+  return { label: humanizeRoomAppId(appId), ogSlug: null }
+}
+
+export interface RoomPageProps {
+  initialRoomId?: string | null
+  initialAppId?: string | null
+}
+
+/**
+ * Pure, zero-network SSR entry: only the bounded Room id and syntactic App id
+ * from the query reach the page. No catalog fetch and no Durable Object call.
+ */
+export const getServerSideProps: GetServerSideProps<RoomPageProps> = async (
+  context
+) => {
+  return {
+    props: {
+      initialRoomId: sanitizeRoomId(context.query.id),
+      initialAppId: launchedRoomAppId(context.query.app) ?? null,
+    },
+  }
+}
+
+export default function Room({
+  initialRoomId,
+  initialAppId,
+}: RoomPageProps = {}) {
   const router = useRouter()
-  const roomId = router.query.id as string
+  const queryRoomId =
+    typeof router.query.id === "string" ? router.query.id : undefined
+  const roomId = queryRoomId || initialRoomId || ""
   const roomTypeParam = router.query.type as string | undefined
   // Catalog membership is resolved after RoomContent loads the current Lab
   // catalog; this syntax-only gate preserves deep links during hydration.
-  const initialRoomAppId = launchedRoomAppId(router.query.app)
+  const initialRoomAppId =
+    launchedRoomAppId(router.query.app) ?? initialAppId ?? undefined
   const [roomName, setRoomName] = useState<string>("")
   const [nickName, setNickName] = useState<string>("")
   const [roomType, setRoomType] = useState<"audio" | "screenshare">("audio")
-  const [showNickNamePop, setShowNickNamePop] = useState<boolean>(false)
   const [ready, setReady] = useState<boolean>(false)
   // Resolved once, when this Room page binds to its Room id, and then held in
   // page memory: later App switches in the same acquired Room keep reporting
   // the original acquisition intent alongside the current App id.
   const [acquisitionPage, setAcquisitionPage] = useState<string | undefined>()
-
-  const dismissNickNamePop = () => {
-    if (!nickName.trim()) return
-    setShowNickNamePop(false)
-    saveRoomToLocalStorage(roomName, nickName)
-    setReady(true)
-  }
 
   useEffect(() => {
     if (!router.isReady) return
@@ -71,12 +185,17 @@ export default function Room() {
           setNickName(room.nickName)
           setReady(true)
         } else {
-          setNickName(generateParticipantName())
-          setShowNickNamePop(true)
+          // Cold invite entry joins immediately with a generated cosmic name
+          // and saves it for this browser; renaming stays available inline in
+          // the Room header instead of blocking entry behind a modal.
+          const generated = generateParticipantName()
+          saveRoomToLocalStorage(roomId, generated)
+          setNickName(generated)
+          setReady(true)
         }
       } catch {
         setNickName(generateParticipantName())
-        setShowNickNamePop(true)
+        setReady(true)
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -93,77 +212,55 @@ export default function Room() {
     }
   }, [ready, roomName, nickName, roomType])
 
+  const handleRenameParticipant = (nextName: string) => {
+    const trimmed = nextName.trim()
+    if (!trimmed || trimmed === nickName) return
+    setNickName(trimmed)
+    try {
+      saveRoomToLocalStorage(roomName, trimmed)
+    } catch {
+      // Renaming stays usable even when browser storage is unavailable.
+    }
+  }
+
+  const displayRoomId = roomName || roomId
+  const appMeta = roomAppSocialMeta(initialRoomAppId)
+  const pageTitle = appMeta
+    ? `${appMeta.label} in Room#${displayRoomId || "Free4Chat"} - Free4Chat`
+    : displayRoomId
+    ? `Room#${displayRoomId} - Free4Chat`
+    : "Free4Chat Room"
+  const pageDescription = appMeta
+    ? `Join Room#${displayRoomId || "Free4Chat"} and play ${
+        appMeta.label
+      } with friends on Free4Chat. Instant voice, multiplayer, no sign-up.`
+    : displayRoomId
+    ? `Join Room#${displayRoomId} on Free4Chat. Instant voice chat, screen sharing, and multiplayer Room Apps with no sign-up.`
+    : "Free4Chat. Instant voice rooms and multiplayer Room Apps with no sign-up."
+  const socialImageUrl = appMeta?.ogSlug
+    ? `${SITE_ORIGIN}/apps/og/${appMeta.ogSlug}.png`
+    : DEFAULT_SOCIAL_IMAGE
+
   return (
     <div>
       <Head>
-        <title>Room#{roomName} - Free4Chat</title>
+        <title>{pageTitle}</title>
         {/* Rooms are temporary and participant-specific; they must never be
             indexed or crawled as content. */}
         <meta name="robots" content="noindex, nofollow" />
+        <meta name="description" content={pageDescription} />
+        <meta property="og:type" content="website" />
+        <meta property="og:site_name" content="Free4Chat" />
+        <meta property="og:title" content={pageTitle} />
+        <meta property="og:description" content={pageDescription} />
+        <meta property="og:image" content={socialImageUrl} />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content={pageTitle} />
+        <meta name="twitter:description" content={pageDescription} />
+        <meta name="twitter:image" content={socialImageUrl} />
       </Head>
-
-      {showNickNamePop && (
-        <main className="center h-screen w-auto bg-gray-900 text-center text-white">
-          <div className="m-auto max-w-md rounded-lg bg-gray-800 p-8 shadow-2xl">
-            <h2 className="text-lg font-bold">Input Your Nick Name</h2>
-            <div className="relative mb-4 mt-4">
-              <label htmlFor="nickname" className="sr-only">
-                Nickname
-              </label>
-              <input
-                type="text"
-                id="nickname"
-                value={nickName}
-                placeholder="Nick Name"
-                onChange={(e) => setNickName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") dismissNickNamePop()
-                }}
-                className="w-full rounded-md border-gray-200 bg-white p-3 text-gray-700 shadow-sm transition focus:border-white focus:outline-none focus:ring focus:ring-yellow-400"
-              />
-              <span className="absolute inset-y-0 right-0 grid w-10 place-content-center">
-                <button
-                  onClick={() => setNickName(generateParticipantName())}
-                  type="button"
-                  className="text-black hover:bg-red-400"
-                >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 16 16"
-                    fill="currentColor"
-                    className="h-4 w-4"
-                  >
-                    <path d="M13 1a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2h10zM3 0a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V3a3 3 0 0 0-3-3H3z" />
-                    <path d="M5.5 4a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zm8 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zm0 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zm-8 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zm4-4a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0z" />
-                  </svg>
-                </button>
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={dismissNickNamePop}
-              disabled={!nickName.trim()}
-              className="group mt-4 flex w-full items-center justify-center rounded-md bg-rose-600 px-5 py-3 text-white transition focus:outline-none focus:ring focus:ring-yellow-400 disabled:cursor-not-allowed disabled:opacity-50 sm:mt-0 sm:w-auto"
-            >
-              <span className="text-sm font-medium"> Go </span>
-              <svg
-                className="ml-3 h-5 w-5"
-                xmlns="http://www.w3.org/2000/svg"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="2"
-                  d="M17 8l4 4m0 0l-4 4m4-4H3"
-                />
-              </svg>
-            </button>
-          </div>
-        </main>
-      )}
 
       {ready && roomName && nickName && (
         <RoomContent
@@ -172,6 +269,7 @@ export default function Room() {
           roomType={roomType}
           initialRoomAppId={initialRoomAppId}
           acquisitionPage={acquisitionPage}
+          onRenameParticipant={handleRenameParticipant}
         />
       )}
     </div>
