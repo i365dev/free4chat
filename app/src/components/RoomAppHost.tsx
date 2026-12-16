@@ -11,6 +11,7 @@ import {
   type RoomAppDefinition,
   type RoomAppHostMessage,
   type RoomAppParticipantProjection,
+  type RoomAppSendResult,
   type RoomAppUnicastEnvelope,
   type RoomAppUnicastResult,
   type RoomAppTransportEnvelope,
@@ -34,7 +35,7 @@ interface RoomAppHostProps {
     lane: "reliable" | "realtime",
     appInstanceId: string,
     payload: Record<string, unknown>
-  ) => boolean
+  ) => RoomAppSendResult
   subscribeUnicast: (
     listener: (message: RoomAppUnicastEnvelope) => void
   ) => () => void
@@ -1173,8 +1174,9 @@ export default function RoomAppHost({
       const serializedBytes = serializedRoomAppBytes(message.payload)
       if (serializedBytes === null) return
       const lane = message.type === "sendReliable" ? "reliable" : "realtime"
-      if (!sendRef.current(lane, appInstanceId, message.payload))
-        post({ type: "error", appInstanceId, error: "rate_limited" })
+      const result = sendRef.current(lane, appInstanceId, message.payload)
+      if (result !== "sent")
+        post({ type: "error", appInstanceId, error: result })
     }
     frame.contentWindow.postMessage(
       {
