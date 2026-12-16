@@ -99,7 +99,12 @@ descriptor and grants no authority. The capability descriptor also does not
 authorize an operation by itself.
 
 Each operation must come from one explicit trusted Human control click and is
-limited to that deterministic operation. It runs through the existing
+limited to that deterministic operation; the in-frame click only proposes the
+request. The trusted Room host then shows its own confirmation bar outside the
+sandboxed iframe and waits for the Human to allow each `invoke` or the first
+`observe` for that bundle revision and capability. Hidden or background App
+slots cannot request capabilities, and approval resets when the bundle revision
+changes. It runs through the existing
 Human↔originating-Agent private reliable participant lane to the Runtime and
 its external Adapter; it does not start another Harness/LLM turn. The result
 is bounded semantic data returned to the same App. If the Runtime or Adapter

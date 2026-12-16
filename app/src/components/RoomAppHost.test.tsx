@@ -1853,3 +1853,483 @@ describe("RoomAppHost App-instance transport lifetime", () => {
     }
   })
 })
+
+describe("RoomAppHost generated capability host boundary", () => {
+  const appInstanceId = "generated:123e4567-e89b-12d3-a456-426614174000"
+  const generatedApp = {
+    ...app,
+    id: appInstanceId,
+    label: "Generated App",
+    url: "https://room-apps.free4.chat/generated",
+    origin: "https://room-apps.free4.chat",
+    source: "generated" as const,
+    srcDoc: "<main>generated app</main>",
+  }
+
+  beforeEach(() => setProductionRoomAppCatalog([app]))
+
+  async function renderGenerated(
+    initialOverrides: Partial<ComponentProps<typeof RoomAppHost>> = {}
+  ) {
+    vi.stubGlobal("MessageChannel", TestMessageChannel)
+    const requestGeneratedCapability = vi.fn(
+      async (request: { requestId: string }) => ({
+        type: "runtime-capability-result" as const,
+        requestId: request.requestId,
+        ok: true,
+        result: { status: "ready" },
+      })
+    )
+    const baseProps: ComponentProps<typeof RoomAppHost> = {
+      app: generatedApp,
+      appInstanceId,
+      generatedAppBundleRevision: 1,
+      generatedAppTaskRequestId: "task-a",
+      generatedAppAgentParticipantId: "agent-a",
+      requestGeneratedCapability,
+      self,
+      participants,
+      subscribe: () => () => undefined,
+      send: () => true,
+      subscribeUnicast: () => () => undefined,
+      subscribeUnicastResults: () => () => undefined,
+      sendUnicast: () => "sent" as const,
+      onClose: () => undefined,
+    }
+    const view = render(<RoomAppHost {...baseProps} {...initialOverrides} />)
+    const iframe = screen.getByTestId("room-app-iframe") as HTMLIFrameElement
+    const frameWindow = { postMessage: vi.fn() }
+    Object.defineProperty(iframe, "contentWindow", { value: frameWindow })
+    await waitFor(() =>
+      expect(frameWindow.postMessage).toHaveBeenCalledTimes(1)
+    )
+    const bootstrap = frameWindow.postMessage.mock.calls[0][0]
+    const port = lastChannel!.port1
+    act(() => {
+      port.emit({
+        type: "ready",
+        appInstanceId,
+        handshakeToken: bootstrap.handshakeToken,
+      })
+    })
+    const rerender = (overrides: Partial<ComponentProps<typeof RoomAppHost>>) =>
+      view.rerender(
+        <RoomAppHost {...baseProps} {...initialOverrides} {...overrides} />
+      )
+    return {
+      rendered: view,
+      iframe,
+      frameWindow,
+      port,
+      bootstrap,
+      requestGeneratedCapability,
+      rerender,
+    }
+  }
+
+  it("pauses generated invoke and first observe behind host confirmation until the Human allows them", async () => {
+    const { rendered, port, requestGeneratedCapability } =
+      await renderGenerated()
+    const longValue = "x".repeat(220)
+
+    act(() => {
+      port.emit({
+        type: "capabilityRequest",
+        appInstanceId,
+        bundleRevision: 1,
+        requestId: "request-invoke",
+        capabilityId: "printer_status",
+        operation: "invoke",
+        action: "refresh",
+        args: { long: longValue },
+      })
+    })
+
+    expect(requestGeneratedCapability).not.toHaveBeenCalled()
+    const confirm = screen.getByTestId("room-app-capability-confirm")
+    expect(confirm).toHaveTextContent("printer_status")
+    expect(confirm).toHaveTextContent("refresh")
+    const label = confirm.querySelector("span")
+    const title = label?.getAttribute("title") ?? ""
+    const prefix = "Room App requests printer_status.refresh "
+    expect(title.startsWith(prefix)).toBe(true)
+    const preview = title.slice(prefix.length)
+    expect(preview.length).toBeLessThanOrEqual(160)
+    expect(preview.endsWith("...")).toBe(true)
+    expect(screen.getByTestId("room-app-capability-allow")).toHaveTextContent(
+      "Allow"
+    )
+    expect(screen.getByTestId("room-app-capability-deny")).toHaveTextContent(
+      "Deny"
+    )
+
+    // A second request while one prompt is pending is rejected immediately.
+    act(() => {
+      port.emit({
+        type: "capabilityRequest",
+        appInstanceId,
+        bundleRevision: 1,
+        requestId: "request-spam",
+        capabilityId: "printer_status",
+        operation: "observe",
+      })
+    })
+    expect(port.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "capability_result",
+        requestId: "request-spam",
+        result: expect.objectContaining({
+          ok: false,
+          error: "unauthorized",
+        }),
+      })
+    )
+    expect(requestGeneratedCapability).not.toHaveBeenCalled()
+
+    // Deny fails closed without dispatching to the Runtime.
+    fireEvent.click(screen.getByTestId("room-app-capability-deny"))
+    expect(requestGeneratedCapability).not.toHaveBeenCalled()
+    expect(
+      screen.queryByTestId("room-app-capability-confirm")
+    ).not.toBeInTheDocument()
+    expect(port.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "capability_result",
+        requestId: "request-invoke",
+        result: expect.objectContaining({
+          ok: false,
+          error: "unauthorized",
+        }),
+      })
+    )
+
+    // Allow dispatches the exact request once.
+    act(() => {
+      port.emit({
+        type: "capabilityRequest",
+        appInstanceId,
+        bundleRevision: 1,
+        requestId: "request-invoke-allowed",
+        capabilityId: "printer_status",
+        operation: "invoke",
+        action: "refresh",
+        args: { long: longValue },
+      })
+    })
+    fireEvent.click(screen.getByTestId("room-app-capability-allow"))
+    expect(requestGeneratedCapability).toHaveBeenCalledTimes(1)
+    expect(requestGeneratedCapability).toHaveBeenCalledWith(
+      expect.objectContaining({
+        appInstanceId,
+        bundleRevision: 1,
+        requestId: "request-invoke-allowed",
+        capabilityId: "printer_status",
+        operation: "invoke",
+        action: "refresh",
+        taskRequestId: "task-a",
+        agentParticipantId: "agent-a",
+      })
+    )
+    await waitFor(() =>
+      expect(port.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "capability_result",
+          requestId: "request-invoke-allowed",
+          result: expect.objectContaining({ ok: true }),
+        })
+      )
+    )
+
+    // The first observe requires the same host approval.
+    act(() => {
+      port.emit({
+        type: "capabilityRequest",
+        appInstanceId,
+        bundleRevision: 1,
+        requestId: "request-observe-1",
+        capabilityId: "printer_status",
+        operation: "observe",
+      })
+    })
+    expect(requestGeneratedCapability).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId("room-app-capability-allow")).toHaveTextContent(
+      "Allow status read"
+    )
+    fireEvent.click(screen.getByTestId("room-app-capability-allow"))
+    expect(requestGeneratedCapability).toHaveBeenCalledTimes(2)
+
+    // The same revision and capability now proceeds without re-prompting.
+    act(() => {
+      port.emit({
+        type: "capabilityRequest",
+        appInstanceId,
+        bundleRevision: 1,
+        requestId: "request-observe-2",
+        capabilityId: "printer_status",
+        operation: "observe",
+      })
+    })
+    expect(
+      screen.queryByTestId("room-app-capability-confirm")
+    ).not.toBeInTheDocument()
+    expect(requestGeneratedCapability).toHaveBeenCalledTimes(3)
+    expect(requestGeneratedCapability).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        requestId: "request-observe-2",
+        operation: "observe",
+      })
+    )
+    rendered.unmount()
+  })
+
+  it("rejects hidden-slot capability requests and cancels pending prompts when hidden", async () => {
+    const { rendered, port, requestGeneratedCapability, rerender } =
+      await renderGenerated({
+        visible: false,
+      })
+
+    act(() => {
+      port.emit({
+        type: "capabilityRequest",
+        appInstanceId,
+        bundleRevision: 1,
+        requestId: "hidden-observe",
+        capabilityId: "printer_status",
+        operation: "observe",
+      })
+    })
+    expect(
+      screen.queryByTestId("room-app-capability-confirm")
+    ).not.toBeInTheDocument()
+    expect(requestGeneratedCapability).not.toHaveBeenCalled()
+    expect(port.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "capability_result",
+        requestId: "hidden-observe",
+        result: expect.objectContaining({
+          ok: false,
+          error: "unauthorized",
+        }),
+      })
+    )
+
+    rerender({ visible: true })
+    act(() => {
+      port.emit({
+        type: "capabilityRequest",
+        appInstanceId,
+        bundleRevision: 1,
+        requestId: "visible-observe",
+        capabilityId: "printer_status",
+        operation: "observe",
+      })
+    })
+    expect(
+      screen.getByTestId("room-app-capability-confirm")
+    ).toBeInTheDocument()
+
+    rerender({ visible: false })
+    expect(
+      screen.queryByTestId("room-app-capability-confirm")
+    ).not.toBeInTheDocument()
+    expect(requestGeneratedCapability).not.toHaveBeenCalled()
+    expect(port.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "capability_result",
+        requestId: "visible-observe",
+        result: expect.objectContaining({
+          ok: false,
+          error: "unauthorized",
+        }),
+      })
+    )
+    rendered.unmount()
+  })
+
+  it("invalidates cached observe approval and pending prompts when bundleRevision increments", async () => {
+    const { rendered, port, requestGeneratedCapability, rerender } =
+      await renderGenerated()
+
+    act(() => {
+      port.emit({
+        type: "capabilityRequest",
+        appInstanceId,
+        bundleRevision: 1,
+        requestId: "observe-v1",
+        capabilityId: "printer_status",
+        operation: "observe",
+      })
+    })
+    fireEvent.click(screen.getByTestId("room-app-capability-allow"))
+    expect(requestGeneratedCapability).toHaveBeenCalledTimes(1)
+
+    act(() => {
+      port.emit({
+        type: "capabilityRequest",
+        appInstanceId,
+        bundleRevision: 1,
+        requestId: "observe-v1-cached",
+        capabilityId: "printer_status",
+        operation: "observe",
+      })
+    })
+    expect(requestGeneratedCapability).toHaveBeenCalledTimes(2)
+
+    act(() => {
+      port.emit({
+        type: "capabilityRequest",
+        appInstanceId,
+        bundleRevision: 1,
+        requestId: "invoke-pending",
+        capabilityId: "printer_status",
+        operation: "invoke",
+        action: "refresh",
+        args: {},
+      })
+    })
+    expect(
+      screen.getByTestId("room-app-capability-confirm")
+    ).toBeInTheDocument()
+
+    rerender({ generatedAppBundleRevision: 2 })
+    expect(
+      screen.queryByTestId("room-app-capability-confirm")
+    ).not.toBeInTheDocument()
+    expect(port.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "capability_result",
+        requestId: "invoke-pending",
+        result: expect.objectContaining({
+          ok: false,
+          error: "unauthorized",
+        }),
+      })
+    )
+
+    // The cached observe approval from revision 1 no longer applies.
+    act(() => {
+      port.emit({
+        type: "capabilityRequest",
+        appInstanceId,
+        bundleRevision: 2,
+        requestId: "observe-v2",
+        capabilityId: "printer_status",
+        operation: "observe",
+      })
+    })
+    expect(requestGeneratedCapability).toHaveBeenCalledTimes(2)
+    expect(
+      screen.getByTestId("room-app-capability-confirm")
+    ).toBeInTheDocument()
+    rendered.unmount()
+  })
+
+  it("rejects curated transport messages from a generated App", async () => {
+    const onEngaged = vi.fn()
+    const send = vi.fn(() => true)
+    const sendUnicast = vi.fn(() => "sent" as const)
+    const { rendered, port } = await renderGenerated({
+      onEngaged,
+      send,
+      sendUnicast,
+    })
+
+    act(() => {
+      port.emit({
+        type: "milestone",
+        appInstanceId,
+        milestone: "engaged",
+      })
+      port.emit({
+        type: "sendReliable",
+        appInstanceId,
+        payload: { type: "update" },
+      })
+      port.emit({
+        type: "sendRealtime",
+        appInstanceId,
+        payload: { type: "cursor", x: 1 },
+      })
+      port.emit({
+        type: "sendReliableTo",
+        appInstanceId,
+        requestId: "unicast-1",
+        targetParticipantId: "human-b",
+        payload: { type: "secret" },
+      })
+    })
+
+    expect(onEngaged).not.toHaveBeenCalled()
+    expect(send).not.toHaveBeenCalled()
+    expect(sendUnicast).not.toHaveBeenCalled()
+    expect(
+      port.postMessage.mock.calls.filter(
+        ([message]) =>
+          message.type === "error" && message.error === "unsupported_message"
+      )
+    ).toHaveLength(4)
+    rendered.unmount()
+  })
+
+  it("rejects generated-only messages from a curated App", () => {
+    const sendGeneratedState = vi.fn(() => true)
+    const requestGeneratedCapability = vi.fn(async () => ({
+      type: "runtime-capability-result" as const,
+      requestId: "curated",
+      ok: false,
+      error: "unauthorized" as const,
+    }))
+    vi.stubGlobal("MessageChannel", TestMessageChannel)
+    render(
+      <RoomAppHost
+        app={app}
+        appInstanceId="test-app:room"
+        self={self}
+        participants={participants}
+        subscribe={() => () => undefined}
+        send={() => true}
+        subscribeUnicast={() => () => undefined}
+        subscribeUnicastResults={() => () => undefined}
+        sendUnicast={() => "sent"}
+        requestGeneratedCapability={requestGeneratedCapability}
+        sendGeneratedState={sendGeneratedState}
+        onClose={() => undefined}
+      />
+    )
+    const iframe = screen.getByTestId("room-app-iframe") as HTMLIFrameElement
+    const frameWindow = { postMessage: vi.fn() }
+    Object.defineProperty(iframe, "contentWindow", { value: frameWindow })
+    fireEvent.load(iframe)
+    const bootstrap = frameWindow.postMessage.mock.calls[0][0]
+    const port = lastChannel!.port1
+    act(() => {
+      port.emit({
+        type: "ready",
+        appInstanceId: "test-app:room",
+        handshakeToken: bootstrap.handshakeToken,
+      })
+      port.emit({
+        type: "capabilityRequest",
+        appInstanceId: "test-app:room",
+        bundleRevision: 1,
+        requestId: "curated-capability",
+        capabilityId: "printer_status",
+        operation: "observe",
+      })
+      port.emit({
+        type: "sendGeneratedState",
+        appInstanceId: "test-app:room",
+        expectedRevision: 0,
+        state: { count: 1 },
+      })
+    })
+    expect(requestGeneratedCapability).not.toHaveBeenCalled()
+    expect(sendGeneratedState).not.toHaveBeenCalled()
+    expect(
+      port.postMessage.mock.calls.filter(
+        ([message]) =>
+          message.type === "error" && message.error === "unsupported_message"
+      )
+    ).toHaveLength(2)
+  })
+})

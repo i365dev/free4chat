@@ -5918,6 +5918,10 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
               operation: "observe",
             })
           })
+          expect(requestGeneratedAppCapability).not.toHaveBeenCalled()
+          fireEvent.click(
+            within(generatedSlot()).getByTestId("room-app-capability-allow")
+          )
 
           await waitFor(() =>
             expect(requestGeneratedAppCapability).toHaveBeenCalledWith(
@@ -6083,6 +6087,101 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
         expect(screen.getByTestId("interaction-tab-room")).toHaveAttribute(
           "aria-selected",
           "true"
+        )
+      })
+
+      it("cancels a pending generated capability prompt when mobile chat hides the Stage", async () => {
+        vi.stubEnv("NODE_ENV", "production")
+        const requestGeneratedAppCapability = vi.fn(
+          async (request: { requestId: string }) => ({
+            type: "runtime-capability-result" as const,
+            requestId: request.requestId,
+            ok: true,
+            result: { status: "ready" },
+          })
+        )
+        const remoteAgent = {
+          peerId: "agent-a",
+          name: "Agent A",
+          kind: "agent",
+          room: "test-room",
+          connected: true,
+        }
+        window.innerWidth = 390
+        renderBothAppRoom({
+          participants: [localParticipant, remoteAgent],
+          requestGeneratedAppCapability,
+        })
+
+        fireEvent.click(screen.getByTestId("interaction-tab-task-task-live"))
+        fireEvent.click(
+          within(screen.getByTestId("generated-room-app-card")).getByRole(
+            "button",
+            { name: "Open App" }
+          )
+        )
+        const sheet = await screen.findByTestId("room-mobile-sheet")
+        await waitFor(() => expect(generatedSlotHidden()).toBe(false))
+        expect(within(sheet).getByTestId("room-stage")).toBeInTheDocument()
+
+        const { port } = loadGeneratedApp()
+        act(() => {
+          port.emit({
+            type: "capabilityRequest",
+            appInstanceId: GENERATED_APP_ID,
+            bundleRevision: generatedPublication.bundleRevision,
+            requestId: "mobile-pending",
+            capabilityId: "printer_status",
+            operation: "observe",
+          })
+        })
+        expect(
+          within(generatedSlot()).getByTestId("room-app-capability-confirm")
+        ).toBeInTheDocument()
+        expect(requestGeneratedAppCapability).not.toHaveBeenCalled()
+
+        // Switching to Task chat closes the mobile Stage sheet and hides the
+        // resident App surface.
+        fireEvent.click(screen.getByTestId("room-mobile-overflow"))
+        expect(screen.queryByTestId("room-mobile-sheet")).toBeNull()
+        expect(
+          screen.queryByTestId("room-app-capability-confirm")
+        ).not.toBeInTheDocument()
+        expect(port.postMessage).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: "capability_result",
+            requestId: "mobile-pending",
+            result: expect.objectContaining({
+              ok: false,
+              error: "unauthorized",
+            }),
+          })
+        )
+
+        // Hidden background requests are rejected without a prompt.
+        act(() => {
+          port.emit({
+            type: "capabilityRequest",
+            appInstanceId: GENERATED_APP_ID,
+            bundleRevision: generatedPublication.bundleRevision,
+            requestId: "mobile-hidden",
+            capabilityId: "printer_status",
+            operation: "observe",
+          })
+        })
+        expect(
+          screen.queryByTestId("room-app-capability-confirm")
+        ).not.toBeInTheDocument()
+        expect(requestGeneratedAppCapability).not.toHaveBeenCalled()
+        expect(port.postMessage).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: "capability_result",
+            requestId: "mobile-hidden",
+            result: expect.objectContaining({
+              ok: false,
+              error: "unauthorized",
+            }),
+          })
         )
       })
 

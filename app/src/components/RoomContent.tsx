@@ -2178,6 +2178,7 @@ export default function RoomContent({
     (task) => task.requestId === mobileSheetReturnInteraction
   )
   const stagePanelVisible = mobileSheetVisible || isStageAppFullscreen
+  const stageSurfaceVisible = isMd || stagePanelVisible
   // Decorative sky belongs to the participant scene only. Screen share,
   // resident Room Apps, generated Task Apps and Task Live View keep their own
   // unchanged Stage geometry and avoid an idle background compositor layer.
@@ -3378,6 +3379,9 @@ export default function RoomContent({
                         subscribeAgentRequests={subscribeRoomAppAgentRequests}
                         setAgentHostReady={setRoomAppHostReady}
                         respondAgentRequest={respondRoomAppAgentRequest}
+                        visible={
+                          isActive && stageSurfaceVisible && !reconnectBlocked
+                        }
                         isFullscreen={isFullscreen}
                         onToggleFullscreen={() =>
                           toggleGeneratedAppFullscreen(
@@ -3427,6 +3431,9 @@ export default function RoomContent({
                         subscribeAgentRequests={subscribeRoomAppAgentRequests}
                         setAgentHostReady={setRoomAppHostReady}
                         respondAgentRequest={respondRoomAppAgentRequest}
+                        visible={
+                          visible && stageSurfaceVisible && !reconnectBlocked
+                        }
                         isFullscreen={isFullscreen}
                         onToggleFullscreen={() =>
                           toggleRoomAppFullscreen(app.id)
