@@ -88,7 +88,7 @@ function safeJsonObject(
 const UNSAFE_SOURCE =
   /\u0000|<\/script|<iframe\b|<object\b|<embed\b|javascript:/i
 const UNSAFE_MARKUP_SOURCE =
-  /\u0000|<\/script|<script\b|<meta\b|<base\b|<iframe\b|<object\b|<embed\b|javascript:/i
+  /\u0000|<\/script|<\/style|<script\b|<style\b|<meta\b|<base\b|<link\b|<iframe\b|<object\b|<embed\b|javascript:/i
 
 function safeSource(
   value: unknown,
@@ -277,7 +277,35 @@ export function generatedRoomAppSrcDoc(bundle: GeneratedRoomAppBundle): string {
     (() => {
       const addWinListener = window.addEventListener.bind(window);
       const removeWinListener = window.removeEventListener.bind(window);
-      const stopImmediate = Event.prototype.stopImmediatePropagation;
+      const parentWin = window.parent;
+      const uncurry = Function.prototype.call.bind(Function.prototype.call);
+      const getDescriptor = Object.getOwnPropertyDescriptor;
+      const eventProto = Event.prototype;
+      const messageEventProto = MessageEvent.prototype;
+      const stopImmediate = getDescriptor(eventProto, "stopImmediatePropagation").value;
+      const eventTargetGetter = getDescriptor(eventProto, "target").get;
+      const eventIsTrustedDescriptor = getDescriptor(eventProto, "isTrusted");
+      const eventIsTrustedGetter = eventIsTrustedDescriptor && eventIsTrustedDescriptor.get;
+      const messageEventSourceGetter = getDescriptor(messageEventProto, "source").get;
+      const messageEventDataGetter = getDescriptor(messageEventProto, "data").get;
+      const messageEventPortsGetter = getDescriptor(messageEventProto, "ports").get;
+      const MessagePortCtor = typeof MessagePort === "function" ? MessagePort : null;
+      const messagePortProto = MessagePortCtor && MessagePortCtor.prototype;
+      const portPostMessageDescriptor = messagePortProto && getDescriptor(messagePortProto, "postMessage");
+      const portPostMessageFn = portPostMessageDescriptor && portPostMessageDescriptor.value;
+      const portStartDescriptor = messagePortProto && getDescriptor(messagePortProto, "start");
+      const portStartFn = portStartDescriptor && portStartDescriptor.value;
+      const portOnMessageDescriptor = messagePortProto && getDescriptor(messagePortProto, "onmessage");
+      const portOnMessageSetter = portOnMessageDescriptor && portOnMessageDescriptor.set;
+      const mapProto = Map.prototype;
+      const mapGet = getDescriptor(mapProto, "get").value;
+      const mapSet = getDescriptor(mapProto, "set").value;
+      const mapDelete = getDescriptor(mapProto, "delete").value;
+      const mapSizeGetter = getDescriptor(mapProto, "size").get;
+      const setProto = Set.prototype;
+      const setHas = getDescriptor(setProto, "has").value;
+      const setAdd = getDescriptor(setProto, "add").value;
+      const setDelete = getDescriptor(setProto, "delete").value;
       const MapCtor = Map;
       const SetCtor = Set;
       const PromiseCtor = Promise;
@@ -289,6 +317,34 @@ export function generatedRoomAppSrcDoc(bundle: GeneratedRoomAppBundle): string {
         Object.defineProperty(window, "RTCPeerConnection", { value: undefined, configurable: false, writable: false });
         Object.defineProperty(window, "webkitRTCPeerConnection", { value: undefined, configurable: false, writable: false });
       } catch {}
+      function readEventTarget(event) {
+        try { return uncurry(eventTargetGetter, event); } catch { return event.target; }
+      }
+      function readEventIsTrusted(event) {
+        if (!eventIsTrustedGetter) return event.isTrusted;
+        try { return uncurry(eventIsTrustedGetter, event); } catch { return event.isTrusted; }
+      }
+      function readMessageEventSource(event) {
+        try { return uncurry(messageEventSourceGetter, event); } catch { return event.source; }
+      }
+      function readMessageEventData(event) {
+        try { return uncurry(messageEventDataGetter, event); } catch { return event.data; }
+      }
+      function readMessageEventPorts(event) {
+        try { return uncurry(messageEventPortsGetter, event); } catch { return event.ports; }
+      }
+      function postToPort(target, message) {
+        if (portPostMessageFn) uncurry(portPostMessageFn, target, message);
+        else target.postMessage(message);
+      }
+      function startPort(target) {
+        if (portStartFn) uncurry(portStartFn, target);
+        else target.start();
+      }
+      function setPortOnMessage(target, handler) {
+        if (portOnMessageSetter) uncurry(portOnMessageSetter, target, handler);
+        else target.onmessage = handler;
+      }
       let port = null;
       let appInstanceId = "";
       let bundleRevision = 0;
@@ -307,15 +363,15 @@ export function generatedRoomAppSrcDoc(bundle: GeneratedRoomAppBundle): string {
         self: null,
         participants: [],
         events: {
-          onSharedChange(listener) { if (typeof listener === "function") sharedListeners.add(listener); return () => sharedListeners.delete(listener); },
-          onParticipants(listener) { if (typeof listener === "function") participantListeners.add(listener); return () => participantListeners.delete(listener); }
+          onSharedChange(listener) { if (typeof listener === "function") uncurry(setAdd, sharedListeners, listener); return () => uncurry(setDelete, sharedListeners, listener); },
+          onParticipants(listener) { if (typeof listener === "function") uncurry(setAdd, participantListeners, listener); return () => uncurry(setDelete, participantListeners, listener); }
         },
         shared: {
           get() { return sharedState; },
           get revision() { return revision; },
           set(next) {
             if (!port || !next || typeof next !== "object" || Array.isArray(next)) return false;
-            port.postMessage({ type: "sendGeneratedState", appInstanceId, expectedRevision: revision, state: next });
+            postToPort(port, { type: "sendGeneratedState", appInstanceId, expectedRevision: revision, state: next });
             return true;
           }
         },
@@ -330,24 +386,24 @@ export function generatedRoomAppSrcDoc(bundle: GeneratedRoomAppBundle): string {
         activeControlClick = false;
         if (controlClickExpiry !== null) clearTimer(controlClickExpiry);
         controlClickExpiry = null;
-        if (pendingCapabilities.size >= pendingCapabilityLimit)
+        if (uncurry(mapSizeGetter, pendingCapabilities) >= pendingCapabilityLimit)
           return PromiseCtor.resolve({ ok: false, error: "busy" });
         const requestId = "cap-" + (++nextCapabilityRequest).toString(36) + "-" + Math.random().toString(36).slice(2, 10);
         return new PromiseCtor((resolve) => {
           const timeout = setTimer(() => {
-            pendingCapabilities.delete(requestId);
+            uncurry(mapDelete, pendingCapabilities, requestId);
             resolve({ type: "runtime-capability-result", requestId, ok: false, error: "timeout" });
           }, capabilityTimeoutMs);
-          pendingCapabilities.set(requestId, (result) => {
+          uncurry(mapSet, pendingCapabilities, requestId, (result) => {
             clearTimer(timeout);
             resolve(result);
           });
-          port.postMessage({ type: "capabilityRequest", appInstanceId, bundleRevision, requestId, capabilityId, operation, ...(action === undefined ? {} : { action }), ...(args === undefined ? {} : { args }) });
+          postToPort(port, { type: "capabilityRequest", appInstanceId, bundleRevision, requestId, capabilityId, operation, ...(action === undefined ? {} : { action }), ...(args === undefined ? {} : { args }) });
         });
       }
       addWinListener("click", (event) => {
-        const target = event.target;
-        if (!event.isTrusted || !(target instanceof ElementCtor) || !closestFn.call(target, "button, input, select, textarea, a[href], [role='button']")) return;
+        const target = readEventTarget(event);
+        if (!readEventIsTrusted(event) || !(target instanceof ElementCtor) || !uncurry(closestFn, target, "button, input, select, textarea, a[href], [role='button']")) return;
         if (controlClickExpiry !== null) clearTimer(controlClickExpiry);
         activeControlClick = true;
         controlClickExpiry = setTimer(() => {
@@ -357,17 +413,18 @@ export function generatedRoomAppSrcDoc(bundle: GeneratedRoomAppBundle): string {
       }, true);
       window.free4chat = api;
       function onBootstrap(event) {
-        if (event.source !== window.parent) return;
-        const message = event.data;
-        const transferred = event.ports && event.ports[0];
+        if (readMessageEventSource(event) !== parentWin) return;
+        const message = readMessageEventData(event);
+        const ports = readMessageEventPorts(event);
+        const transferred = ports && ports[0];
         if (!message || message.type !== "room-app-bootstrap" || !transferred) return;
-        stopImmediate.call(event);
+        uncurry(stopImmediate, event);
         removeWinListener("message", onBootstrap, true);
         appInstanceId = message.appInstanceId;
         bundleRevision = message.bundleRevision;
         port = transferred;
-        port.onmessage = (incoming) => {
-          const value = incoming.data;
+        setPortOnMessage(port, (incoming) => {
+          const value = readMessageEventData(incoming);
           if (!value || value.appInstanceId !== appInstanceId) return;
           if (value.type === "ready") {
             api.self = value.self;
@@ -378,9 +435,9 @@ export function generatedRoomAppSrcDoc(bundle: GeneratedRoomAppBundle): string {
             return;
           }
           if (value.type === "capability_result") {
-            const resolve = pendingCapabilities.get(value.requestId);
+            const resolve = uncurry(mapGet, pendingCapabilities, value.requestId);
             if (!resolve) return;
-            pendingCapabilities.delete(value.requestId);
+            uncurry(mapDelete, pendingCapabilities, value.requestId);
             resolve(value.result);
             return;
           }
@@ -396,22 +453,22 @@ export function generatedRoomAppSrcDoc(bundle: GeneratedRoomAppBundle): string {
               : api.participants.filter((p) => p.participantId !== value.participant.participantId);
             for (const listener of participantListeners) listener(api.participants);
           }
-        };
-        port.start();
-        port.postMessage({ type: "ready", appInstanceId, handshakeToken: message.handshakeToken });
+        });
+        startPort(port);
+        postToPort(port, { type: "ready", appInstanceId, handshakeToken: message.handshakeToken });
       }
       addWinListener("message", onBootstrap, true);
     })();
   `
-  const script = (source: string) => source.replace(/<\/script/gi, "<\\/script")
+  const script = (source: string) =>
+    source.replace(/\r\n?/g, "\n").replace(/<\/script/gi, "<\\/script")
   const bridgeScript = script(bridge)
   const bundleScript = script(bundle.js)
+  const cssContent = script(bundle.css).replace(/<\/style/gi, "<\\/style")
   const bridgeHash = sha256Base64(bridgeScript)
   const bundleHash = sha256Base64(bundleScript)
   const csp = `default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; script-src 'sha256-${bridgeHash}' 'sha256-${bundleHash}'; connect-src 'none'; img-src data:;`
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>${script(
-    bundle.css
-  )}</style><script>${bridgeScript}</script></head><body>${script(
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><script>${bridgeScript}</script><style>${cssContent}</style></head><body>${script(
     bundle.html
   )}<script>${bundleScript}</script></body></html>`
 }

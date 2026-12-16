@@ -878,6 +878,7 @@ export default function RoomAppHost({
     const route = generatedRouteRef.current
     if (
       route.source !== "generated" ||
+      pending.appInstanceId !== appInstanceId ||
       pending.bundleRevision !== route.bundleRevision ||
       !route.taskRequestId ||
       !route.agentParticipantId ||
