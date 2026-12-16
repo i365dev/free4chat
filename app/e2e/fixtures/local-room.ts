@@ -89,32 +89,55 @@ export async function joinLocalRoom(
   nickname: string
 ): Promise<Page> {
   await installMediaShim(page)
-  await openLocalRoom(page, roomSlug)
+  await openLocalRoom(page, roomSlug, nickname)
   await enterLocalRoom(page, nickname)
   return page
 }
 
-/** Navigate to the local Room without joining it yet. */
+/** Navigate to the local Room without waiting for the joined UI yet. */
 export async function openLocalRoom(
   page: Page,
-  roomSlug: string
+  roomSlug: string,
+  nickname?: string
 ): Promise<Page> {
+  // Cold invite entry auto-admits immediately with a generated nickname. Seed
+  // the browser's saved Room nickname before navigation when a test needs a
+  // specific handle, so the single join uses that name from the start.
+  if (nickname) {
+    await page.addInitScript(
+      ({ roomSlug, nickname }) => {
+        try {
+          const rooms = JSON.parse(
+            localStorage.getItem("rooms") || "[]"
+          ) as Array<{ roomName: string; nickName: string }>
+          if (!rooms.some((room) => room.roomName === roomSlug)) {
+            rooms.push({ roomName: roomSlug, nickName: nickname })
+            localStorage.setItem("rooms", JSON.stringify(rooms))
+          }
+        } catch {
+          // A fresh browser context without storage still auto-admits.
+        }
+      },
+      { roomSlug, nickname }
+    )
+  }
   await page.goto(`/room?id=${roomSlug}`)
   return page
 }
 
-/** Pass the nickname gate and wait for the joined Room UI. */
+/** Wait for the auto-admitted Room's joined UI with the expected nickname. */
 export async function enterLocalRoom(
   page: Page,
   nickname: string
 ): Promise<Page> {
-  await page.getByLabel("Nickname").fill(nickname)
-  await page.getByRole("button", { name: /Go/i }).click()
-  // The Room is joined once the self participant card is mounted. On narrow
-  // screens the Stage is intentionally display-hidden until the overflow opens,
-  // so visibility is no longer a valid joined-state invariant (#430).
+  // The Room is joined once the self participant card is mounted with the
+  // expected handle. On narrow screens the Stage is intentionally
+  // display-hidden until the overflow opens, so visibility is no longer a
+  // valid joined-state invariant (#430).
   try {
-    await expect(page.getByText(new RegExp(nickname)).first()).toBeAttached({
+    await expect(
+      page.locator('[data-self="true"]').filter({ hasText: nickname }).first()
+    ).toBeAttached({
       // A shared local Worker + Durable Object on a loaded CI runner is slower
       // than the geometry assertions this suite is about.
       timeout: 30_000,

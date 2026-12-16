@@ -703,4 +703,58 @@ describe("RoomSession Runtime participant transport association", () => {
     expect(info.participantDataTransport).toBeUndefined()
     expect(JSON.stringify(info)).not.toContain("private-sfu-session")
   })
+
+  it("renames an authenticated Human in place under the same participant id", async () => {
+    const room: any = makeRoom()
+    room.participants.owner.connectionNonce = "owner-connection"
+    const session = readySession(room)
+    const attachment = {
+      participantId: "owner",
+      token: "owner-token",
+      connectionNonce: "owner-connection",
+    }
+    const socket = {
+      deserializeAttachment: () => attachment,
+      send: vi.fn(),
+      close: vi.fn(),
+    } as unknown as WebSocket
+
+    await session.webSocketMessage(
+      socket,
+      JSON.stringify({ type: "rename", name: "  Nova  " })
+    )
+    expect(Object.keys(room.participants)).toEqual(["owner", "resident"])
+    expect(room.participants.owner.id).toBe("owner")
+    expect(room.participants.owner.name).toBe("Nova")
+    expect(session.saveRoom).toHaveBeenCalledTimes(1)
+    expect(session.broadcastState).toHaveBeenCalledWith(room)
+    expect(socket.close).not.toHaveBeenCalled()
+
+    await session.webSocketMessage(
+      socket,
+      JSON.stringify({ type: "rename", name: "x".repeat(33) })
+    )
+    expect(room.participants.owner.name).toBe("Nova")
+    expect(socket.send).toHaveBeenLastCalledWith(
+      JSON.stringify({ type: "error", error: "invalid_name" })
+    )
+
+    const staleSocket = {
+      deserializeAttachment: () => ({
+        ...attachment,
+        connectionNonce: "stale-connection",
+      }),
+      send: vi.fn(),
+      close: vi.fn(),
+    } as unknown as WebSocket
+    await session.webSocketMessage(
+      staleSocket,
+      JSON.stringify({ type: "rename", name: "Stale" })
+    )
+    expect(room.participants.owner.name).toBe("Nova")
+    expect(staleSocket.send).toHaveBeenLastCalledWith(
+      JSON.stringify({ type: "error", error: "unauthorized" })
+    )
+    expect(session.saveRoom).toHaveBeenCalledTimes(1)
+  })
 })

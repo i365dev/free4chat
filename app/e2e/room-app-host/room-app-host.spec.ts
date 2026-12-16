@@ -394,8 +394,6 @@ test("joining warp fills desktop and phone viewports", async ({
 
     try {
       await openLocalRoom(page, `warp-geometry-${viewport.name}-${Date.now()}`)
-      await page.getByLabel("Nickname").fill("Warp geometry")
-      await page.getByRole("button", { name: /Go/i }).click()
       await sessionRequestSeen
 
       const warp = page.getByTestId("room-joining-warp")
@@ -456,7 +454,11 @@ test("320px phone toolbar controls fit in a two-row grid", async ({
 }, testInfo) => {
   test.skip(testInfo.project.name !== "webkit-phone-narrow")
   await installMediaShim(page)
-  await openLocalRoom(page, `toolbar-narrow-${Date.now().toString(36)}`)
+  await openLocalRoom(
+    page,
+    `toolbar-narrow-${Date.now().toString(36)}`,
+    "Alice"
+  )
   await enterLocalRoom(page, "Alice")
 
   const toolbar = page.getByTestId("room-header-toolbar")
@@ -531,7 +533,7 @@ test("520px phone toolbar controls fit with full labels on one row", async ({
 }, testInfo) => {
   test.skip(testInfo.project.name !== "webkit-phone-roomy")
   await installMediaShim(page)
-  await openLocalRoom(page, `toolbar-roomy-${Date.now().toString(36)}`)
+  await openLocalRoom(page, `toolbar-roomy-${Date.now().toString(36)}`, "Alice")
   await enterLocalRoom(page, "Alice")
 
   const toolbar = page.getByTestId("room-header-toolbar")
@@ -603,7 +605,7 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
     // ask for microphone permission, so no synthetic device is installed at
     // all — only a counter that proves no request happened.
     await installMicrophoneCallCounter(page)
-    await openLocalRoom(page, roomSlug)
+    await openLocalRoom(page, roomSlug, "Alice")
     expect(
       await microphoneRequestCount(page),
       "opening a Room must not request microphone access"
@@ -684,7 +686,7 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
           await installFixtureRoomApp(secondPage)
           await installExternalRuntimeStubs(secondPage)
           await installMediaShim(secondPage)
-          await openLocalRoom(secondPage, roomSlug)
+          await openLocalRoom(secondPage, roomSlug, "Bob")
           await enterLocalRoom(secondPage, "Bob")
           twoPeoplePlanetCenterY = await meanPlanetCenterY(page, 2)
 

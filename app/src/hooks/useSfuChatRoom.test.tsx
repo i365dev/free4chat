@@ -2282,6 +2282,95 @@ describe("useSfuChatRoom — Turnstile boundary", () => {
 
     unmount()
   })
+
+  it("renames the live participant in place without replacing the socket or session", async () => {
+    const localTrack = new FakeTrack()
+    getUserMedia.mockResolvedValue({ getAudioTracks: () => [localTrack] })
+    const { result, rerender, unmount } = renderHook(
+      ({ name }) => useSfuChatRoom("room-rename", name, "audio"),
+      { initialProps: { name: "Alice" } }
+    )
+    await waitFor(() => expect(lastFakeWebSocket).not.toBeNull())
+    await waitFor(() =>
+      expect(result.current.connectionStatus).toBe("connected")
+    )
+    const socket = lastFakeWebSocket!
+    act(() => {
+      socket.onopen?.()
+      socket.onmessage?.({
+        data: JSON.stringify({
+          type: "state",
+          state: {
+            createdAt: 0,
+            expiresAt: Date.now() + 60 * 60 * 1000,
+            participants: [
+              {
+                id: "participant-1",
+                name: "Alice",
+                kind: "human",
+                connected: true,
+                joinedAt: 0,
+                lastSeenAt: 0,
+                media: {
+                  sessionId: "session-1",
+                  muted: true,
+                  fileChannelReady: false,
+                  tracks: [],
+                },
+              },
+            ],
+            messages: [],
+            meetingNotes: { active: false },
+          },
+        }),
+      })
+    })
+    await waitFor(() =>
+      expect(
+        result.current.participants.find(
+          (participant) => participant.peerId === "local-peer"
+        )?.name
+      ).toBe("Alice")
+    )
+    await act(async () => {
+      result.current.toggleMicrophone()
+    })
+    await waitFor(() => expect(result.current.localMicState).toBe("live"))
+
+    const sessionCallCount = fetchMock.mock.calls.filter(([input]) =>
+      String(input).endsWith("/api/sfu/session")
+    ).length
+    const peerConnectionCount = FakePeerConnection.instances.length
+    const socketCount = fakeWebSocketCount
+    const sentBefore = socket.send.mock.calls.length
+
+    act(() => {
+      rerender({ name: "  Nova  " })
+    })
+
+    await waitFor(() => {
+      const sent = socket.send.mock.calls
+        .slice(sentBefore)
+        .map(([message]) => JSON.parse(message as string))
+      expect(sent).toContainEqual({ type: "rename", name: "Nova" })
+    })
+    expect(result.current.localParticipantId).toBe("participant-1")
+    expect(
+      result.current.participants.find(
+        (participant) => participant.peerId === "local-peer"
+      )?.name
+    ).toBe("Nova")
+    expect(
+      fetchMock.mock.calls.filter(([input]) =>
+        String(input).endsWith("/api/sfu/session")
+      )
+    ).toHaveLength(sessionCallCount)
+    expect(FakePeerConnection.instances).toHaveLength(peerConnectionCount)
+    expect(fakeWebSocketCount).toBe(socketCount)
+    expect(socket.close).not.toHaveBeenCalled()
+    expect(localTrack.stop).not.toHaveBeenCalled()
+    unmount()
+  })
 })
 
 describe("useSfuChatRoom Live Transcript RoomState wiring (#177 PR3)", () => {

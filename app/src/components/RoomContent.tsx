@@ -13,6 +13,7 @@ import {
 } from "@do/taskSession"
 
 import AgentInviteControl from "./AgentInviteControl"
+import AudioVisualizer from "./AudioVisualizer"
 import { LiveTranscriptControl, LiveTranscriptSegments } from "./LiveTranscript"
 import RoomAppHost from "./RoomAppHost"
 import RoomAppLauncher from "./RoomAppLauncher"
@@ -304,6 +305,7 @@ export default function RoomContent({
   roomType,
   initialRoomAppId,
   acquisitionPage,
+  onRenameParticipant,
 }: {
   roomName: string
   nickName: string
@@ -315,6 +317,8 @@ export default function RoomContent({
    * current App: it stays fixed while `app` changes across App switches.
    */
   acquisitionPage?: string
+  /** Persist an inline header rename for this browser's participant name. */
+  onRenameParticipant?: (nextName: string) => void
 }) {
   const router = useRouter()
   const [roomLinkCopied, setRoomLinkCopied] = useState(false)
@@ -377,6 +381,19 @@ export default function RoomContent({
   const [mobileSheetReturnInteraction, setMobileSheetReturnInteraction] =
     useState<string | null>(null)
   const [activeRoomAppId, setActiveRoomAppId] = useState<string | null>(null)
+  const [nicknameEditorOpen, setNicknameEditorOpen] = useState(false)
+  const [nicknameDraft, setNicknameDraft] = useState(nickName)
+  const [mobileMoreToolsOpen, setMobileMoreToolsOpen] = useState(false)
+  const [slowVerification, setSlowVerification] = useState(false)
+  const [slowVerificationAttempt, setSlowVerificationAttempt] = useState(0)
+  const [peerRoomAppPrompt, setPeerRoomAppPrompt] = useState<{
+    sourceParticipantId: string
+    appId: string
+    peerName: string
+    appLabel: string
+  } | null>(null)
+  const dismissedPeerAppPromptsRef = useRef<Set<string>>(new Set())
+  const lastPresenceBroadcastRef = useRef<string | null>(null)
   const [activeGeneratedAppId, setActiveGeneratedAppId] = useState<
     string | null
   >(null)
@@ -552,8 +569,8 @@ export default function RoomContent({
     taskControlNoticeTaskRequestId,
     taskLocalError,
     roomAppsEnabled,
-    sendRoomAppMessage,
-    subscribeRoomAppMessages,
+    sendRoomAppMessage = () => false,
+    subscribeRoomAppMessages = () => () => undefined,
     sendRoomAppUnicast,
     subscribeRoomAppUnicast,
     subscribeRoomAppUnicastResults,
@@ -571,6 +588,13 @@ export default function RoomContent({
       roomLifecycleDiagnostics.markVerificationFailed()
     else setDiagnosticsCopyStatus("idle")
   }, [connectionStatus])
+
+  useEffect(() => {
+    setSlowVerification(false)
+    if (connectionStatus !== "verifying") return
+    const timer = window.setTimeout(() => setSlowVerification(true), 8000)
+    return () => window.clearTimeout(timer)
+  }, [connectionStatus, slowVerificationAttempt])
 
   const copyLifecycleDiagnostics = useCallback(async () => {
     const text = roomLifecycleDiagnostics.copyText()
@@ -1564,6 +1588,39 @@ export default function RoomContent({
     roomAppsEnabled,
   ])
 
+  // Host-owned peer discovery beacon: one bounded reliable envelope per local
+  // curated App selection (and once when Room Apps re-enable while open).
+  // RoomAppHost drops this envelope before the iframe port so curated App
+  // protocols never observe it.
+  useEffect(() => {
+    if (!activeRoomAppId) {
+      lastPresenceBroadcastRef.current = null
+      return
+    }
+    if (!roomAppsEnabled) {
+      lastPresenceBroadcastRef.current = null
+      return
+    }
+    if (activeRoomAppId.startsWith("generated:")) return
+    if (!curatedRoomApps.some((app) => app.id === activeRoomAppId)) return
+    if (lastPresenceBroadcastRef.current === activeRoomAppId) return
+    lastPresenceBroadcastRef.current = activeRoomAppId
+    sendRoomAppMessage(
+      "reliable",
+      roomAppInstanceId(roomName, activeRoomAppId),
+      {
+        __free4chatHostPresence: "open",
+        appId: activeRoomAppId,
+      }
+    )
+  }, [
+    activeRoomAppId,
+    curatedRoomApps,
+    roomAppsEnabled,
+    roomName,
+    sendRoomAppMessage,
+  ])
+
   const handleRoomAppReady = useCallback(
     (appId: string) => {
       // Readiness is per resident host, and shared-session tracking needs every
@@ -2187,6 +2244,83 @@ export default function RoomContent({
     !stageAppVisible &&
     activeScreenShares.length === 0 &&
     !showTaskLiveView
+  const compactMobileStageHeader = !isMd && stageAppVisible
+  const showMobileChatMic =
+    !isMd && !mobileSheetVisible && !isStageAppFullscreen
+  const showToolbarMic = isMd || mobileSheetVisible
+
+  useEffect(() => {
+    if (!stageAppVisible || isMd) setMobileMoreToolsOpen(false)
+  }, [isMd, stageAppVisible])
+
+  // Peer Stage discovery: a teammate's host-presence beacon (or a valid
+  // curated App message) offers a one-click Open prompt. It never hijacks the
+  // local Stage; dismissal is remembered per peer and App for this mount.
+  useEffect(() => {
+    const localIds = new Set(
+      [effectiveLocalParticipantId, localParticipantId].filter(
+        (id): id is string => typeof id === "string" && id.length > 0
+      )
+    )
+    const unsubscribe = subscribeRoomAppMessages((message) => {
+      if (localIds.has(message.sourceParticipantId)) return
+      const payloadAppId =
+        typeof message.payload?.appId === "string"
+          ? message.payload.appId
+          : undefined
+      const matchedByPresence =
+        message.payload?.__free4chatHostPresence === "open" && payloadAppId
+          ? curatedRoomApps.find((app) => app.id === payloadAppId)
+          : undefined
+      const app =
+        matchedByPresence ??
+        curatedRoomApps.find(
+          (candidate) =>
+            message.appInstanceId ===
+              roomAppInstanceId(roomName, candidate.id) ||
+            message.appInstanceId === `${roomName}:${candidate.id}`
+        )
+      if (!app) return
+      const sender = participants.find(
+        (participant) =>
+          participant.peerId !== LOCAL_PEER_ID &&
+          participant.peerId === message.sourceParticipantId
+      )
+      if (!sender || sender.kind === "agent") return
+      if (activeRoomAppId === app.id && (isMd || stagePanelVisible)) return
+      const dismissalKey = `${message.sourceParticipantId}:${app.id}`
+      if (dismissedPeerAppPromptsRef.current.has(dismissalKey)) return
+      setPeerRoomAppPrompt({
+        sourceParticipantId: message.sourceParticipantId,
+        appId: app.id,
+        peerName: sender.name,
+        appLabel: app.label,
+      })
+    })
+    return () => {
+      unsubscribe()
+    }
+  }, [
+    activeRoomAppId,
+    curatedRoomApps,
+    effectiveLocalParticipantId,
+    isMd,
+    localParticipantId,
+    participants,
+    roomName,
+    stagePanelVisible,
+    subscribeRoomAppMessages,
+  ])
+
+  useEffect(() => {
+    if (!peerRoomAppPrompt) return
+    if (
+      peerRoomAppPrompt.appId === activeRoomAppId &&
+      (isMd || stagePanelVisible)
+    ) {
+      setPeerRoomAppPrompt(null)
+    }
+  }, [activeRoomAppId, isMd, peerRoomAppPrompt, stagePanelVisible])
 
   // A viewport that crosses to `md` while the phone sheet is open must land on
   // the ordinary desktop split; phone-only overlay state never leaks into it.
@@ -2565,7 +2699,9 @@ export default function RoomContent({
   }
 
   const copyRoomLink = async () => {
-    if (!(await copyInviteLink())) return
+    const inviteAppId =
+      stageAppVisible && activeRoomAppId ? activeRoomAppId : undefined
+    if (!(await copyInviteLink(inviteAppId))) return
     setRoomLinkCopied(true)
     setTimeout(() => setRoomLinkCopied(false), 2000)
   }
@@ -2576,6 +2712,48 @@ export default function RoomContent({
   const showLiveTurnstileOverlay =
     !optimisticRoomAppShell &&
     (connectionStatus === "verifying" || turnstileInteractive)
+  const agentInviteControl = (
+    <AgentInviteControl
+      roomType={resolvedRoomType}
+      analyticsRoomId={analyticsRoomId}
+      invitePrompt={buildAgentInvitePrompt(roomName)}
+      open={agentInviteOpen}
+      onOpenChange={setAgentInviteOpen}
+    />
+  )
+  const liveTranscriptControl = (
+    <LiveTranscriptControl
+      liveTranscript={liveTranscript}
+      runtimeHosts={runtimeHosts}
+      localParticipantId={effectiveLocalParticipantId}
+      participants={participants}
+      mediaAvailable={liveTranscriptMediaAvailable}
+      onStart={handleStartLiveTranscript}
+      onStop={handleStopLiveTranscript}
+    />
+  )
+  const slowVerificationRetry =
+    connectionStatus === "verifying" && slowVerification ? (
+      <div
+        data-testid="turnstile-slow-retry-row"
+        role="status"
+        className="flex flex-wrap items-center justify-center gap-2 text-xs text-amber-200"
+      >
+        <span>Verification taking longer than usual?</span>
+        <button
+          type="button"
+          data-testid="turnstile-slow-retry"
+          onClick={() => {
+            setSlowVerification(false)
+            setSlowVerificationAttempt((attempt) => attempt + 1)
+            retryVerification()
+          }}
+          className="rounded border border-amber-500/50 bg-amber-600/30 px-2 py-1 font-medium text-amber-100 hover:bg-amber-600/50 focus:outline-none focus:ring focus:ring-yellow-400"
+        >
+          Retry verification
+        </button>
+      </div>
+    ) : null
 
   if (connectionStatus === "failed") {
     return (
@@ -2630,6 +2808,7 @@ export default function RoomContent({
               <>
                 <div className="h-16 w-16 animate-spin rounded-full border-4 border-gray-700 border-t-green-500" />
                 <p className="text-sm text-gray-500">Verifying…</p>
+                {slowVerificationRetry}
               </>
             )}
             {hasVerificationFailed && (
@@ -2700,6 +2879,11 @@ export default function RoomContent({
             <span>Preparing verification…</span>
           </div>
         )}
+      {!optimisticRoomAppShell && slowVerificationRetry && (
+        <div className="flex flex-none items-center justify-center border-b border-gray-800 bg-gray-950 px-3 py-1.5">
+          {slowVerificationRetry}
+        </div>
+      )}
       <div
         data-testid="room-optimistic-app-bar"
         className={
@@ -2737,6 +2921,7 @@ export default function RoomContent({
             Connecting live voice & multiplayer sync...
           </span>
         ) : null}
+        {optimisticRoomAppShell && slowVerificationRetry}
         <div
           ref={turnstileContainerRef}
           className={
@@ -2838,9 +3023,71 @@ export default function RoomContent({
           className="flex min-w-0 items-center gap-2"
         >
           <div className="flex min-w-0 flex-1 flex-col">
-            <h1 className="min-w-0 truncate text-lg font-medium lg:flex-none">
-              #{roomName}
-            </h1>
+            <div className="flex min-w-0 items-center gap-2">
+              <h1 className="min-w-0 truncate text-lg font-medium lg:flex-none">
+                #{roomName}
+              </h1>
+              <button
+                type="button"
+                data-testid="room-nickname-edit"
+                aria-label="Edit nickname"
+                title={`Edit nickname (${nickName})`}
+                onClick={() => {
+                  setNicknameDraft(nickName)
+                  setNicknameEditorOpen((open) => !open)
+                }}
+                className="min-w-0 max-w-[9rem] shrink truncate rounded border border-gray-700/70 bg-gray-800/70 px-1.5 py-0.5 text-[11px] text-gray-300 hover:bg-gray-700 hover:text-white"
+              >
+                {nickName}
+              </button>
+            </div>
+            {nicknameEditorOpen && (
+              <form
+                data-testid="room-nickname-editor"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  const trimmed = nicknameDraft.trim()
+                  if (!trimmed) return
+                  if (trimmed !== nickName) onRenameParticipant?.(trimmed)
+                  setNicknameEditorOpen(false)
+                }}
+                className="mt-1 flex min-w-0 items-center gap-1"
+              >
+                <label htmlFor="room-nickname-input" className="sr-only">
+                  Nickname
+                </label>
+                <input
+                  id="room-nickname-input"
+                  data-testid="room-nickname-input"
+                  type="text"
+                  value={nicknameDraft}
+                  maxLength={32}
+                  autoFocus
+                  onChange={(event) => setNicknameDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      event.preventDefault()
+                      setNicknameEditorOpen(false)
+                    }
+                  }}
+                  className="min-w-0 flex-1 rounded border border-gray-600 bg-gray-900 px-2 py-1 text-xs text-white focus:border-blue-500 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={!nicknameDraft.trim()}
+                  className="rounded border border-emerald-600/50 bg-emerald-600/20 px-2 py-1 text-xs text-emerald-200 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Save
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNicknameEditorOpen(false)}
+                  className="rounded border border-gray-700 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700"
+                >
+                  Cancel
+                </button>
+              </form>
+            )}
             {/* Phone signal line. Below `md` this is the whole "who is here and
                 what is the Agent doing" projection, so the interaction pane can
                 own the viewport instead of a row of participant cards. It is
@@ -2852,6 +3099,14 @@ export default function RoomContent({
               {mobileRoomSignal}
             </p>
           </div>
+          {showMobileChatMic && (
+            <RoomMicControl
+              micState={localMicState}
+              enabled={connectionStatus === "connected"}
+              onToggle={toggleMicrophone}
+              testId="room-mic-control"
+            />
+          )}
           {/* The one mounted participant/Stage panel is discoverable by purpose,
               not a generic overflow glyph. */}
           <button
@@ -2953,32 +3208,43 @@ export default function RoomContent({
                 {roomLinkCopied ? "Copied!" : "Copy link"}
               </span>
             </button>
-            <AgentInviteControl
-              roomType={resolvedRoomType}
-              analyticsRoomId={analyticsRoomId}
-              invitePrompt={buildAgentInvitePrompt(roomName)}
-              open={agentInviteOpen}
-              onOpenChange={setAgentInviteOpen}
-            />
-            <LiveTranscriptControl
-              liveTranscript={liveTranscript}
-              runtimeHosts={runtimeHosts}
-              localParticipantId={effectiveLocalParticipantId}
-              participants={participants}
-              mediaAvailable={liveTranscriptMediaAvailable}
-              onStart={handleStartLiveTranscript}
-              onStop={handleStopLiveTranscript}
-            />
+            {compactMobileStageHeader ? (
+              <button
+                type="button"
+                data-testid="room-mobile-more-tools"
+                aria-expanded={mobileMoreToolsOpen}
+                onClick={() => setMobileMoreToolsOpen((open) => !open)}
+                className="flex min-w-0 items-center justify-center gap-1 rounded-md border border-gray-700 bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700"
+              >
+                More {mobileMoreToolsOpen ? "▴" : "▾"}
+              </button>
+            ) : (
+              <>
+                {agentInviteControl}
+                {liveTranscriptControl}
+              </>
+            )}
             {/* #402: voice is opt-in and Room-owned — the canonical mic
                 control lives in persistent Room chrome, never on a Stage
                 surface, so it survives Room Apps / screen share / Live View. */}
-            <RoomMicControl
-              micState={localMicState}
-              enabled={connectionStatus === "connected"}
-              onToggle={toggleMicrophone}
-              testId="room-mic-control"
-            />
+            {showToolbarMic && (
+              <RoomMicControl
+                micState={localMicState}
+                enabled={connectionStatus === "connected"}
+                onToggle={toggleMicrophone}
+                testId="room-mic-control"
+              />
+            )}
           </div>
+          {compactMobileStageHeader && mobileMoreToolsOpen && (
+            <div
+              data-testid="room-mobile-more-tools-panel"
+              className="flex flex-wrap items-center gap-1 rounded-md border border-gray-800 bg-gray-950/60 p-1"
+            >
+              {agentInviteControl}
+              {liveTranscriptControl}
+            </div>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -3090,7 +3356,7 @@ export default function RoomContent({
               : "contents"
           }
         >
-          {mobileSheetVisible && (
+          {mobileSheetVisible && !stageAppVisible && (
             <div className="flex flex-none items-center border-b border-gray-800 bg-gray-950/80 px-3 py-1.5">
               <span className="min-w-0 truncate text-[11px] uppercase tracking-wide text-gray-400">
                 People in this Room
@@ -3139,6 +3405,45 @@ export default function RoomContent({
                   <span>
                     {String(participants.length).padStart(2, "0")} ONLINE
                   </span>
+                </div>
+              )}
+              {peerRoomAppPrompt && !isStageAppFullscreen && (
+                <div
+                  data-testid="peer-room-app-prompt"
+                  role="status"
+                  className="z-10 flex flex-none items-center gap-2 border-b border-blue-900/60 bg-blue-950/70 px-2 py-1.5 text-xs text-blue-100"
+                >
+                  <span className="min-w-0 flex-1 truncate">
+                    {peerRoomAppPrompt.peerName} opened{" "}
+                    {peerRoomAppPrompt.appLabel}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const prompt = peerRoomAppPrompt
+                      if (!prompt) return
+                      selectRoomApp(prompt.appId)
+                      if (!isMd) setMobileRoomSheetOpen(true)
+                      setPeerRoomAppPrompt(null)
+                    }}
+                    className="shrink-0 rounded bg-blue-600 px-2 py-0.5 font-medium text-white hover:bg-blue-500"
+                  >
+                    Open
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Dismiss"
+                    title="Dismiss"
+                    onClick={() => {
+                      dismissedPeerAppPromptsRef.current.add(
+                        `${peerRoomAppPrompt.sourceParticipantId}:${peerRoomAppPrompt.appId}`
+                      )
+                      setPeerRoomAppPrompt(null)
+                    }}
+                    className="shrink-0 rounded px-1.5 py-0.5 text-gray-300 hover:bg-gray-800 hover:text-white"
+                  >
+                    ×
+                  </button>
                 </div>
               )}
               {/* #98: the Stage entry is progressive disclosure, not the whole
@@ -3294,6 +3599,62 @@ export default function RoomContent({
                   )}
                 </div>
               )}
+              {stageAppVisible &&
+                !isStageAppFullscreen &&
+                participants.length > 0 && (
+                  <div
+                    data-testid="stage-voice-bar"
+                    role="group"
+                    aria-label="Voice presence"
+                    className="scrollbar-thin z-10 flex flex-none items-center gap-1 overflow-x-auto border-b border-gray-800 bg-gray-950/80 px-2 py-1 text-[11px]"
+                  >
+                    {participants.slice(0, 4).map((participant) => {
+                      const isSelf = participant.peerId === LOCAL_PEER_ID
+                      return (
+                        <div
+                          key={participant.peerId}
+                          data-testid={`stage-voice-participant-${participant.peerId}`}
+                          data-muted={participant.muteState ? "true" : "false"}
+                          className={`flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 ${
+                            participant.muteState
+                              ? "border-amber-600/40 bg-amber-950/30 text-amber-200"
+                              : "border-emerald-600/40 bg-emerald-950/30 text-emerald-100"
+                          } [&:has([data-speaking=true])]:border-emerald-300 [&:has([data-speaking=true])]:bg-emerald-500/30 [&:has([data-speaking=true])]:text-white`}
+                        >
+                          <AudioVisualizer
+                            audio={participant.audioStream}
+                            muteState={Boolean(participant.muteState)}
+                            size="compact"
+                          />
+                          <span
+                            className="max-w-[7rem] truncate"
+                            title={participant.name}
+                          >
+                            {participant.name}
+                            {isSelf ? " (ME)" : ""}
+                          </span>
+                          {participant.muteState && (
+                            <span
+                              role="img"
+                              aria-label={`${participant.name} is muted`}
+                              title="Muted"
+                            >
+                              🔇
+                            </span>
+                          )}
+                        </div>
+                      )
+                    })}
+                    {participants.length > 4 && (
+                      <span
+                        data-testid="stage-voice-overflow"
+                        className="shrink-0 rounded-full border border-gray-700 bg-gray-800 px-1.5 py-0.5 text-gray-300"
+                      >
+                        +{participants.length - 4}
+                      </span>
+                    )}
+                  </div>
+                )}
               {/* Resident App hosts: every launched App stays mounted for this
                 browser Room session. Stage navigation only toggles visibility,
                 so hiding one never destroys its iframe or MessagePort. Hidden

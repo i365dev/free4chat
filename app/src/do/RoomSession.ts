@@ -212,6 +212,8 @@ import type {
 const RECONNECT_GRACE_MS = 30 * 1000
 const AGENT_LEASE_MS = 90 * 1000
 const MAX_MESSAGES = 100
+// Matches the Human join name bound in /api/sfu/session.
+const MAX_HUMAN_NAME_LENGTH = 32
 // #406: hard product bound on Room membership. Bounds both the Room value's
 // size and per-request storage cost, and keeps a single anonymous caller from
 // inflating one Room's participant map without limit.
@@ -1030,6 +1032,7 @@ type ClientMessage =
       turnSequence: number
     }
   | { type: "mute"; muted: boolean }
+  | { type: "rename"; name: string }
   | { type: "unpublish"; trackName: string }
   | { type: "datachannel-ready"; appDataChannelReady?: boolean }
   | { type: "resync" }
@@ -8570,6 +8573,26 @@ export class RoomSession extends DurableObject<RoomSessionEnv> {
       participant.media.muted = message.muted
       await this.saveRoom(room)
       await this.broadcastState(room)
+      return
+    }
+    if (message.type === "rename") {
+      if (
+        !participant.connected ||
+        participant.connectionNonce !== attachment.connectionNonce
+      ) {
+        socket.send(JSON.stringify({ type: "error", error: "unauthorized" }))
+        return
+      }
+      const name = typeof message.name === "string" ? message.name.trim() : ""
+      if (!name || name.length > MAX_HUMAN_NAME_LENGTH) {
+        socket.send(JSON.stringify({ type: "error", error: "invalid_name" }))
+        return
+      }
+      if (participant.name !== name) {
+        participant.name = name
+        await this.saveRoom(room)
+        await this.broadcastState(room)
+      }
       return
     }
     if (message.type === "unpublish") {

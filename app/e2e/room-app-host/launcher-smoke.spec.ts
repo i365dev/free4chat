@@ -127,7 +127,7 @@ async function installFixtureRoomApp(page: import("@playwright/test").Page) {
 async function joinRoom(page: import("@playwright/test").Page, slug: string) {
   await installFixtureRoomApp(page)
   await installMediaShim(page)
-  await openLocalRoom(page, slug)
+  await openLocalRoom(page, slug, "Alice")
   await enterLocalRoom(page, "Alice")
   await expect(page.getByTestId("room-stage")).toBeVisible()
 }

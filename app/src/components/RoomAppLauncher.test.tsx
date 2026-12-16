@@ -233,6 +233,86 @@ describe("RoomAppLauncher", () => {
     expect(optionIds()).toHaveLength(CATALOG.length)
   })
 
+  it("finds apps by bounded plain-language search aliases", () => {
+    const aliased = [
+      ["undercover", "Undercover"],
+      ["wavelength", "Spectrum Dial"],
+      ["charades", "Charades"],
+      ["draw-and-guess", "Draw & Guess"],
+      ["availability", "Availability Scheduler"],
+      ["expense", "Expense Splitter"],
+      ["random-wheel", "Random Wheel"],
+    ].map(([id, label]) => ({
+      id,
+      label,
+      url: `https://room-apps.free4.chat/${id}`,
+      origin: "https://room-apps.free4.chat",
+    }))
+    renderLauncher({ apps: aliased })
+    const search = screen.getByTestId("room-app-search")
+
+    for (const [query, expectedId] of [
+      ["imposter", "undercover"],
+      ["spy", "undercover"],
+      ["werewolf", "undercover"],
+      ["mafia", "undercover"],
+      ["wavelength", "wavelength"],
+      ["heads up", "charades"],
+      ["act", "charades"],
+      ["pictionary", "draw-and-guess"],
+      ["skribbl", "draw-and-guess"],
+      ["when2meet", "availability"],
+      ["schedule", "availability"],
+      ["split bill", "expense"],
+      ["settle", "expense"],
+      ["spinner", "random-wheel"],
+      ["name picker", "random-wheel"],
+    ] as const) {
+      fireEvent.change(search, { target: { value: query } })
+      expect(optionIds()).toContain(expectedId)
+    }
+  })
+
+  it("groups the empty search into categories and keeps unknown future Apps under More Apps", () => {
+    const categorized = [
+      ["undercover", "Undercover"],
+      ["wavelength", "Spectrum Dial"],
+      ["availability", "Availability Scheduler"],
+      ["whiteboard", "Whiteboard"],
+      ["pomodoro", "Pomodoro"],
+      ["future-app", "Future App"],
+    ].map(([id, label]) => ({
+      id,
+      label,
+      url: `https://room-apps.free4.chat/${id}`,
+      origin: "https://room-apps.free4.chat",
+    }))
+    renderLauncher({ apps: categorized, recentAppIds: ["undercover"] })
+
+    const recent = screen.getByTestId("room-app-launcher-recent")
+    const all = screen.getByTestId("room-app-launcher-all")
+    expect(
+      recent.compareDocumentPosition(all) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      within(recent).getByTestId("launcher-app-undercover")
+    ).toBeInTheDocument()
+
+    for (const [categoryId, label, appId] of [
+      ["party", "Party & Games", "wavelength"],
+      ["decisions", "Polls & Decisions", "availability"],
+      ["boards", "Boards & Collaboration", "whiteboard"],
+      ["timers", "Timers & Dev", "pomodoro"],
+      ["more", "More Apps", "future-app"],
+    ] as const) {
+      const section = within(
+        screen.getByTestId(`room-app-launcher-category-${categoryId}`)
+      )
+      expect(section.getByText(label)).toBeInTheDocument()
+      expect(section.getByTestId(`launcher-app-${appId}`)).toBeInTheDocument()
+    }
+  })
+
   it("carries no favorites, accounts or ranking surface", () => {
     renderLauncher({ recentAppIds: ["whiteboard"], activeAppId: "whiteboard" })
     const text = screen.getByTestId("room-app-launcher").textContent ?? ""

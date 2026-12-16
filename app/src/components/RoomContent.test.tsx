@@ -3121,7 +3121,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       return revision
     }
 
-    it("keeps Room copy generic and copies an App invite from fullscreen host chrome", async () => {
+    it("copies the app-aware invite from Room chrome and fullscreen host chrome", async () => {
       vi.stubEnv("NODE_ENV", "production")
       const writeText = vi.fn().mockResolvedValue(undefined)
       Object.assign(navigator, { clipboard: { writeText } })
@@ -3157,11 +3157,12 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       fireEvent.click(screen.getByRole("button", { name: "Copy link" }))
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
       expect(writeText).toHaveBeenLastCalledWith(
-        `${window.location.origin}/room?id=test-room`
+        `${window.location.origin}/room?id=test-room&app=test-app-1`
       )
       expect(trackAnalyticsEvent).toHaveBeenLastCalledWith("InviteLinkCopied", {
-        surface: "room",
+        surface: "room_app",
         roomType: "audio",
+        app: "test-app-1",
       })
 
       fireEvent.click(within(host).getByRole("button", { name: "Fullscreen" }))
@@ -3816,7 +3817,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       fireEvent.click(screen.getByRole("button", { name: "Copy link" }))
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
       expect(writeText).toHaveBeenLastCalledWith(
-        `${window.location.origin}/room?id=test-room&type=screenshare`
+        `${window.location.origin}/room?id=test-room&type=screenshare&app=test-app-2`
       )
 
       fireEvent.click(
@@ -3949,7 +3950,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
         fireEvent.click(screen.getByRole("button", { name: "Copy link" }))
         await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
         expect(writeText).toHaveBeenLastCalledWith(
-          `${window.location.origin}/room?id=test-room&type=screenshare`
+          `${window.location.origin}/room?id=test-room&type=screenshare&app=${id}`
         )
 
         fireEvent.click(
@@ -4067,7 +4068,9 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       vi.useFakeTimers()
       const appInstanceId = roomAppInstanceId("test-room", "test-app-1")
       const sendRoomAppMessage = vi.fn(() => true)
-      let incoming: ((message: RoomAppTransportEnvelope) => void) | undefined
+      const incomingListeners = new Set<
+        (message: RoomAppTransportEnvelope) => void
+      >()
       const catalogLoader = vi
         .spyOn(roomAppModule, "loadProductionRoomAppCatalog")
         .mockResolvedValueOnce(TEST_ROOM_APP_CATALOG)
@@ -4079,8 +4082,10 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
           subscribeRoomAppMessages: (
             listener: (message: RoomAppTransportEnvelope) => void
           ) => {
-            incoming = listener
-            return () => undefined
+            incomingListeners.add(listener)
+            return () => {
+              incomingListeners.delete(listener)
+            }
           },
         })
         await act(async () => {
@@ -4127,13 +4132,14 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
 
         // host → App still delivers a remote reliable message into the iframe.
         act(() => {
-          incoming?.({
-            protocolVersion: 1,
-            appInstanceId,
-            lane: "reliable",
-            sourceParticipantId: "human-b",
-            payload: { type: "tick", at: 2 },
-          })
+          for (const listener of incomingListeners)
+            listener({
+              protocolVersion: 1,
+              appInstanceId,
+              lane: "reliable",
+              sourceParticipantId: "human-b",
+              payload: { type: "tick", at: 2 },
+            })
         })
         expect(port.postMessage).toHaveBeenCalledWith({
           type: "reliable",
@@ -4438,7 +4444,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       expect(port.close).not.toHaveBeenCalled()
     })
 
-    it("preserves screenshare type in the App invite while Room copy stays generic", async () => {
+    it("preserves screenshare type in the app-aware Room and App invites", async () => {
       vi.stubEnv("NODE_ENV", "production")
       const writeText = vi.fn().mockResolvedValue(undefined)
       Object.assign(navigator, { clipboard: { writeText } })
@@ -4468,7 +4474,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       fireEvent.click(screen.getByRole("button", { name: "Copy link" }))
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
       expect(writeText).toHaveBeenLastCalledWith(
-        `${window.location.origin}/room?id=test-room&type=screenshare`
+        `${window.location.origin}/room?id=test-room&type=screenshare&app=test-app-1`
       )
       fireEvent.click(
         within(slotHost("test-app-1")).getByRole("button", {
@@ -4564,7 +4570,13 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
     })
 
     it("launches once and reuses the same iframe and MessagePort when hidden and shown again", async () => {
-      const send = vi.fn(() => false)
+      const send = vi.fn(
+        (
+          _lane: "reliable" | "realtime",
+          _appInstanceId: string,
+          _payload: Record<string, unknown>
+        ) => false
+      )
       renderAppRoom({ sendRoomAppMessage: send })
 
       openAppInLauncher(screen, "test-app-1")
@@ -4584,8 +4596,18 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       expect(slotIframe("test-app-1")).toBe(iframe)
       expect(channels).toHaveLength(1)
       expect(channels[0].port1.close).not.toHaveBeenCalled()
-      // Visibility is presentation only: it never becomes host traffic.
-      expect(send).not.toHaveBeenCalled()
+      // Visibility is presentation only: only the bounded open-presence
+      // beacon may travel, never App traffic or a heartbeat.
+      expect(send).toHaveBeenCalledWith(
+        "reliable",
+        roomAppInstanceId("test-room", "test-app-1"),
+        { __free4chatHostPresence: "open", appId: "test-app-1" }
+      )
+      expect(
+        send.mock.calls.filter(
+          ([, , payload]) => payload.__free4chatHostPresence === undefined
+        )
+      ).toHaveLength(0)
     })
 
     it("keeps remote Room voice playing while a Room App is visible", () => {
@@ -5172,12 +5194,22 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
     })
 
     it("keeps a hidden App's session live without adding outbound traffic", async () => {
-      let listener: ((message: unknown) => void) | undefined
-      const subscribe = vi.fn((next: (message: unknown) => void) => {
-        listener = next
-        return () => undefined
-      })
-      const send = vi.fn(() => true)
+      const listeners = new Set<(message: RoomAppTransportEnvelope) => void>()
+      const subscribe = vi.fn(
+        (next: (message: RoomAppTransportEnvelope) => void) => {
+          listeners.add(next)
+          return () => {
+            listeners.delete(next)
+          }
+        }
+      )
+      const send = vi.fn(
+        (
+          _lane: "reliable" | "realtime",
+          _appInstanceId: string,
+          _payload: Record<string, unknown>
+        ) => true
+      )
       renderAppRoom({
         subscribeRoomAppMessages: subscribe,
         sendRoomAppMessage: send,
@@ -5194,13 +5226,14 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       // needs to preserve and reconcile its own state.
       const payload = { type: "update", points: [[1, 2]] }
       act(() => {
-        listener?.({
-          protocolVersion: 1,
-          appInstanceId: roomAppInstanceId("test-room", "test-app-1"),
-          lane: "reliable",
-          sourceParticipantId: "other-human",
-          payload,
-        })
+        for (const listener of listeners)
+          listener({
+            protocolVersion: 1,
+            appInstanceId: roomAppInstanceId("test-room", "test-app-1"),
+            lane: "reliable",
+            sourceParticipantId: "other-human",
+            payload,
+          })
       })
       expect(channels[0].port1.postMessage).toHaveBeenCalledWith({
         type: "reliable",
@@ -5208,8 +5241,14 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
         sourceParticipantId: "other-human",
         payload,
       })
-      // Hiding is never host traffic: no heartbeat was introduced.
-      expect(send).not.toHaveBeenCalled()
+      // Hiding is never host traffic: only the open-presence beacon is sent,
+      // and no heartbeat or App payload was introduced.
+      expect(
+        send.mock.calls.filter(
+          ([, , messagePayload]) =>
+            messagePayload.__free4chatHostPresence === undefined
+        )
+      ).toHaveLength(0)
     })
 
     it("hides the App when the Stage switches back to Screen or Live View", async () => {
@@ -5485,7 +5524,15 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
         app: "test-app-1",
         participantsBucket: "1",
       })
-      expect(baseHookReturn.sendRoomAppMessage).not.toHaveBeenCalled()
+      const sendCalls = vi.mocked(baseHookReturn.sendRoomAppMessage).mock
+        .calls as unknown as Array<
+        [string, string, Record<string, unknown> | undefined]
+      >
+      expect(
+        sendCalls.filter(
+          ([, , payload]) => payload?.__free4chatHostPresence === undefined
+        )
+      ).toHaveLength(0)
       expect(baseHookReturn.sendRoomAppUnicast).not.toHaveBeenCalled()
       expect(trackAnalyticsEvent).not.toHaveBeenCalledWith(
         "RoomAppSharedSession",
@@ -8268,5 +8315,328 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
         vi.useRealTimers()
       }
     })
+  })
+})
+
+describe("RoomContent — invitee funnel and Stage presence", () => {
+  const localParticipant = {
+    peerId: LOCAL_PEER_ID,
+    name: "Alice",
+    kind: "human",
+    room: "test-room",
+    muteState: false,
+  }
+  const bobParticipant = {
+    peerId: "peer-bob",
+    name: "Bob",
+    kind: "human",
+    room: "test-room",
+    muteState: false,
+  }
+
+  beforeEach(() => {
+    vi.stubEnv("NODE_ENV", "test")
+    mockUseSfuChatRoom.mockReset()
+    setProductionRoomAppCatalog(TEST_ROOM_APP_CATALOG)
+    Element.prototype.scrollIntoView = vi.fn()
+  })
+
+  afterEach(() => {
+    setProductionRoomAppCatalog(EMPTY_ROOM_APP_CATALOG)
+    vi.unstubAllEnvs()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  function renderStageRoom(overrides: Record<string, unknown> = {}) {
+    mockUseSfuChatRoom.mockReturnValue({
+      ...baseHookReturn,
+      connectionStatus: "connected",
+      roomAppsEnabled: true,
+      participants: [localParticipant, bobParticipant],
+      ...overrides,
+    })
+    return render(
+      <RoomContent roomName="test-room" nickName="Alice" roomType="audio" />
+    )
+  }
+
+  it("sends one bounded host-presence beacon per selection and on Room Apps re-enable", async () => {
+    const send = vi.fn(
+      (
+        _lane: "reliable" | "realtime",
+        _appInstanceId: string,
+        _payload: Record<string, unknown>
+      ) => true
+    )
+    const view = renderStageRoom({ sendRoomAppMessage: send })
+    const beaconCalls = () =>
+      send.mock.calls.filter(
+        ([, , payload]) => payload.__free4chatHostPresence === "open"
+      )
+
+    await screen.findByTestId("stage-apps-launcher")
+    fireEvent.click(screen.getByTestId("stage-apps-launcher"))
+    fireEvent.click(screen.getByTestId("launcher-app-test-app-1"))
+    expect(beaconCalls()).toHaveLength(1)
+    expect(send).toHaveBeenCalledWith(
+      "reliable",
+      roomAppInstanceId("test-room", "test-app-1"),
+      { __free4chatHostPresence: "open", appId: "test-app-1" }
+    )
+
+    fireEvent.click(screen.getByTestId("stage-apps-launcher"))
+    fireEvent.click(screen.getByTestId("launcher-app-test-app-2"))
+    expect(beaconCalls()).toHaveLength(2)
+    expect(beaconCalls().at(-1)?.[2]).toEqual({
+      __free4chatHostPresence: "open",
+      appId: "test-app-2",
+    })
+
+    // A transient reconnect drops the transport flag without tearing down the
+    // resident host; re-enabling broadcasts the open App once more.
+    mockUseSfuChatRoom.mockReturnValue({
+      ...baseHookReturn,
+      connectionStatus: "reconnecting",
+      roomAppsEnabled: false,
+      participants: [localParticipant, bobParticipant],
+      sendRoomAppMessage: send,
+    })
+    view.rerender(
+      <RoomContent roomName="test-room" nickName="Alice" roomType="audio" />
+    )
+    expect(beaconCalls()).toHaveLength(2)
+
+    mockUseSfuChatRoom.mockReturnValue({
+      ...baseHookReturn,
+      connectionStatus: "connected",
+      roomAppsEnabled: true,
+      participants: [localParticipant, bobParticipant],
+      sendRoomAppMessage: send,
+    })
+    view.rerender(
+      <RoomContent roomName="test-room" nickName="Alice" roomType="audio" />
+    )
+    expect(beaconCalls()).toHaveLength(3)
+    expect(beaconCalls().at(-1)?.[2]).toEqual({
+      __free4chatHostPresence: "open",
+      appId: "test-app-2",
+    })
+  })
+
+  it("keeps the bare Room link when no curated App is visible on Stage", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.assign(navigator, { clipboard: { writeText } })
+    mockUseSfuChatRoom.mockReturnValue({
+      ...baseHookReturn,
+      connectionStatus: "connected",
+      roomAppsEnabled: true,
+      participants: [localParticipant],
+    })
+    render(
+      <RoomContent
+        roomName="test-room"
+        nickName="Alice"
+        roomType="audio"
+        initialRoomAppId="test-app-1"
+      />
+    )
+    const chip = await screen.findByTestId("stage-app-test-app-1")
+    await waitFor(() => expect(chip).toHaveAttribute("aria-pressed", "true"))
+    fireEvent.click(chip)
+    fireEvent.click(screen.getByRole("button", { name: "Copy link" }))
+    await waitFor(() =>
+      expect(writeText).toHaveBeenLastCalledWith(
+        `${window.location.origin}/room?id=test-room`
+      )
+    )
+  })
+
+  it("offers a one-click peer Stage prompt without hijacking the local Stage", async () => {
+    const listeners = new Set<(message: RoomAppTransportEnvelope) => void>()
+    const subscribe = vi.fn(
+      (next: (message: RoomAppTransportEnvelope) => void) => {
+        listeners.add(next)
+        return () => {
+          listeners.delete(next)
+        }
+      }
+    )
+    renderStageRoom({ subscribeRoomAppMessages: subscribe })
+    const emit = (message: RoomAppTransportEnvelope) => {
+      act(() => {
+        for (const listener of listeners) listener(message)
+      })
+    }
+
+    emit({
+      protocolVersion: 1,
+      appInstanceId: roomAppInstanceId("test-room", "test-app-1"),
+      lane: "reliable",
+      sourceParticipantId: "peer-bob",
+      payload: { __free4chatHostPresence: "open", appId: "test-app-1" },
+    })
+    const prompt = screen.getByTestId("peer-room-app-prompt")
+    expect(prompt).toHaveTextContent("Bob opened Test App 1")
+    expect(screen.queryByTestId("room-app-slot-test-app-1")).toBeNull()
+
+    fireEvent.click(within(prompt).getByRole("button", { name: "Open" }))
+    expect(screen.getByTestId("stage-app-test-app-1")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    expect(screen.queryByTestId("peer-room-app-prompt")).toBeNull()
+
+    // A valid curated App message also prompts, and dismissing remembers the
+    // peer + App pair for this mount.
+    emit({
+      protocolVersion: 1,
+      appInstanceId: roomAppInstanceId("test-room", "test-app-2"),
+      lane: "reliable",
+      sourceParticipantId: "peer-bob",
+      payload: { type: "state" },
+    })
+    const secondPrompt = screen.getByTestId("peer-room-app-prompt")
+    expect(secondPrompt).toHaveTextContent("Bob opened Test App 2")
+    fireEvent.click(
+      within(secondPrompt).getByRole("button", { name: "Dismiss" })
+    )
+    expect(screen.queryByTestId("peer-room-app-prompt")).toBeNull()
+    emit({
+      protocolVersion: 1,
+      appInstanceId: roomAppInstanceId("test-room", "test-app-2"),
+      lane: "reliable",
+      sourceParticipantId: "peer-bob",
+      payload: { type: "state" },
+    })
+    expect(screen.queryByTestId("peer-room-app-prompt")).toBeNull()
+
+    // The local participant's own beacon never prompts itself.
+    emit({
+      protocolVersion: 1,
+      appInstanceId: roomAppInstanceId("test-room", "test-app-2"),
+      lane: "reliable",
+      sourceParticipantId: "human-local",
+      payload: { __free4chatHostPresence: "open", appId: "test-app-2" },
+    })
+    expect(screen.queryByTestId("peer-room-app-prompt")).toBeNull()
+  })
+
+  it("shows a compact voice presence bar with mute state and overflow on the App Stage", async () => {
+    renderStageRoom({
+      participants: [
+        localParticipant,
+        { ...bobParticipant, muteState: true },
+        {
+          peerId: "peer-cara",
+          name: "Cara",
+          kind: "human",
+          room: "test-room",
+          muteState: false,
+        },
+        {
+          peerId: "peer-dan",
+          name: "Dan",
+          kind: "human",
+          room: "test-room",
+          muteState: false,
+        },
+        {
+          peerId: "peer-eve",
+          name: "Eve",
+          kind: "human",
+          room: "test-room",
+          muteState: false,
+        },
+      ],
+    })
+    await screen.findByTestId("stage-apps-launcher")
+    expect(screen.queryByTestId("stage-voice-bar")).toBeNull()
+
+    fireEvent.click(screen.getByTestId("stage-apps-launcher"))
+    fireEvent.click(screen.getByTestId("launcher-app-test-app-1"))
+
+    const bar = screen.getByTestId("stage-voice-bar")
+    expect(
+      within(bar).getAllByTestId(/^stage-voice-participant-/)
+    ).toHaveLength(4)
+    expect(within(bar).getByTestId("stage-voice-overflow")).toHaveTextContent(
+      "+1"
+    )
+    expect(
+      within(bar).getByTestId("stage-voice-participant-peer-bob")
+    ).toHaveAttribute("data-muted", "true")
+    expect(
+      within(bar).getByRole("img", { name: "Bob is muted" })
+    ).toBeInTheDocument()
+  })
+
+  it("offers a manual retry after 8s of slow Turnstile verification", () => {
+    vi.useFakeTimers()
+    const retryVerification = vi.fn()
+    mockUseSfuChatRoom.mockReturnValue({
+      ...baseHookReturn,
+      connectionStatus: "verifying",
+      participants: [],
+      retryVerification,
+    })
+    render(
+      <RoomContent roomName="test-room" nickName="Alice" roomType="audio" />
+    )
+    expect(screen.queryByTestId("turnstile-slow-retry")).toBeNull()
+
+    act(() => {
+      vi.advanceTimersByTime(7999)
+    })
+    expect(screen.queryByTestId("turnstile-slow-retry")).toBeNull()
+
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+    expect(
+      screen.getByText("Verification taking longer than usual?")
+    ).toBeInTheDocument()
+    const retry = screen.getByTestId("turnstile-slow-retry")
+    expect(retry).toHaveTextContent("Retry verification")
+    fireEvent.click(retry)
+    expect(retryVerification).toHaveBeenCalledTimes(1)
+    expect(screen.queryByTestId("turnstile-slow-retry")).toBeNull()
+
+    act(() => {
+      vi.advanceTimersByTime(7999)
+    })
+    expect(screen.queryByTestId("turnstile-slow-retry")).toBeNull()
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+    expect(screen.getByTestId("turnstile-slow-retry")).toBeInTheDocument()
+  })
+
+  it("renames the participant inline from the Room header", () => {
+    const onRenameParticipant = vi.fn()
+    mockUseSfuChatRoom.mockReturnValue({
+      ...baseHookReturn,
+      connectionStatus: "connected",
+      participants: [localParticipant],
+    })
+    render(
+      <RoomContent
+        roomName="test-room"
+        nickName="Alice"
+        roomType="audio"
+        onRenameParticipant={onRenameParticipant}
+      />
+    )
+
+    fireEvent.click(screen.getByTestId("room-nickname-edit"))
+    const input = screen.getByTestId("room-nickname-input")
+    fireEvent.change(input, { target: { value: "  Nova  " } })
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    expect(onRenameParticipant).toHaveBeenCalledWith("Nova")
+    expect(screen.queryByTestId("room-nickname-editor")).toBeNull()
+
+    fireEvent.click(screen.getByTestId("room-nickname-edit"))
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    expect(onRenameParticipant).toHaveBeenCalledTimes(1)
   })
 })
