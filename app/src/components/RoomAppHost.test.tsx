@@ -93,7 +93,7 @@ describe("RoomAppHost", () => {
         self={self}
         participants={participants}
         subscribe={() => () => undefined}
-        send={() => true}
+        send={() => "sent"}
         subscribeUnicast={() => () => undefined}
         subscribeUnicastResults={() => () => undefined}
         sendUnicast={() => "sent"}
@@ -140,7 +140,7 @@ describe("RoomAppHost", () => {
   it("reports the first ready App engagement once without sending into the Room", () => {
     vi.stubGlobal("MessageChannel", TestMessageChannel)
     const onEngaged = vi.fn()
-    const send = vi.fn(() => true)
+    const send = vi.fn(() => "sent" as const)
     const sendUnicast = vi.fn(() => "sent" as const)
     const rendered = render(
       <RoomAppHost
@@ -203,7 +203,7 @@ describe("RoomAppHost", () => {
       self,
       participants,
       subscribe: () => () => undefined,
-      send: () => true,
+      send: () => "sent" as const,
       subscribeUnicast: () => () => undefined,
       subscribeUnicastResults: () => () => undefined,
       sendUnicast: () => "sent" as const,
@@ -243,7 +243,7 @@ describe("RoomAppHost", () => {
       self,
       participants,
       subscribe: () => () => undefined,
-      send: () => true,
+      send: () => "sent" as const,
       subscribeUnicast: () => () => undefined,
       subscribeUnicastResults: () => () => undefined,
       sendUnicast: () => "sent" as const,
@@ -288,7 +288,7 @@ describe("RoomAppHost", () => {
     const onReady = vi.fn()
     const onClose = vi.fn()
     const subscribe = vi.fn(() => () => undefined)
-    const send = vi.fn(() => true)
+    const send = vi.fn(() => "sent" as const)
     const sendUnicast = vi.fn(
       (
         _requestId: string,
@@ -379,7 +379,7 @@ describe("RoomAppHost", () => {
         self={self}
         participants={participants}
         subscribe={() => () => undefined}
-        send={() => true}
+        send={() => "sent"}
         subscribeUnicast={() => () => undefined}
         subscribeUnicastResults={() => () => undefined}
         sendUnicast={() => "sent"}
@@ -409,7 +409,7 @@ describe("RoomAppHost", () => {
       self,
       participants,
       subscribe: () => () => undefined,
-      send: () => true,
+      send: () => "sent" as const,
       subscribeUnicast: () => () => undefined,
       subscribeUnicastResults: () => () => undefined,
       sendUnicast: () => "sent" as const,
@@ -447,7 +447,7 @@ describe("RoomAppHost", () => {
         self={self}
         participants={participants}
         subscribe={() => () => undefined}
-        send={() => true}
+        send={() => "sent"}
         subscribeUnicast={() => () => undefined}
         subscribeUnicastResults={() => () => undefined}
         sendUnicast={() => "sent"}
@@ -481,7 +481,7 @@ describe("RoomAppHost", () => {
         self={self}
         participants={participants}
         subscribe={() => () => undefined}
-        send={() => true}
+        send={() => "sent"}
         subscribeUnicast={() => () => undefined}
         subscribeUnicastResults={() => () => undefined}
         sendUnicast={() => "sent" as const}
@@ -585,7 +585,7 @@ describe("RoomAppHost", () => {
         self={self}
         participants={participants}
         subscribe={() => () => undefined}
-        send={() => true}
+        send={() => "sent"}
         subscribeUnicast={() => () => undefined}
         subscribeUnicastResults={() => () => undefined}
         sendUnicast={() => "sent" as const}
@@ -643,7 +643,7 @@ describe("RoomAppHost", () => {
       self,
       participants,
       subscribe: () => () => undefined,
-      send: () => true,
+      send: () => "sent" as const,
       subscribeUnicast: () => () => undefined,
       subscribeUnicastResults: () => () => undefined,
       sendUnicast: () => "sent" as const,
@@ -718,7 +718,7 @@ describe("RoomAppHost", () => {
         self={self}
         participants={participants}
         subscribe={() => () => undefined}
-        send={() => true}
+        send={() => "sent"}
         subscribeUnicast={() => () => undefined}
         subscribeUnicastResults={() => () => undefined}
         sendUnicast={() => "sent"}
@@ -755,7 +755,7 @@ describe("RoomAppHost", () => {
 
   it("rejects malformed or wrong-instance messages and forwards bounded lanes", () => {
     vi.stubGlobal("MessageChannel", TestMessageChannel)
-    const send = vi.fn(() => true)
+    const send = vi.fn(() => "sent" as const)
     const sendUnicast = vi.fn(() => "sent" as const)
     render(
       <RoomAppHost
@@ -838,14 +838,14 @@ describe("RoomAppHost", () => {
     })
   })
 
-  it("correlates host-local unicast rejection without changing broadcast errors", () => {
+  it("keeps unavailable broadcast errors distinct from an actual unicast rate limit", () => {
     vi.stubGlobal("MessageChannel", TestMessageChannel)
     let resultListener: ((result: RoomAppUnicastResult) => void) | undefined
     const subscribeUnicastResults = vi.fn((next: typeof resultListener) => {
       resultListener = next
       return () => undefined
     })
-    const send = vi.fn(() => false)
+    const send = vi.fn(() => "delivery_unavailable" as const)
     const sendUnicast = vi
       .fn()
       .mockReturnValueOnce("sent" as const)
@@ -906,7 +906,7 @@ describe("RoomAppHost", () => {
     expect(port.postMessage).toHaveBeenCalledWith({
       type: "error",
       appInstanceId: "test-app:room",
-      error: "rate_limited",
+      error: "delivery_unavailable",
     })
     expect(sendUnicast).toHaveBeenCalledTimes(2)
 
@@ -957,7 +957,7 @@ describe("RoomAppHost", () => {
         self={self}
         participants={participants}
         subscribe={subscribe}
-        send={() => true}
+        send={() => "sent"}
         subscribeUnicast={subscribeUnicast}
         subscribeUnicastResults={subscribeUnicastResults}
         sendUnicast={sendUnicast}
@@ -1072,7 +1072,7 @@ describe("RoomAppHost", () => {
         self={self}
         participants={[self]}
         subscribe={subscribe}
-        send={() => true}
+        send={() => "sent"}
         subscribeUnicast={subscribeUnicast}
         subscribeUnicastResults={subscribeUnicastResults}
         sendUnicast={sendUnicast}
@@ -1129,7 +1129,7 @@ describe("RoomAppHost App-instance transport lifetime", () => {
       deliverRemote = listener
       return () => undefined
     },
-    send: () => true,
+    send: () => "sent" as const,
     subscribeUnicast: () => () => undefined,
     subscribeUnicastResults: () => () => undefined,
     sendUnicast: () => "sent" as const,
@@ -1177,7 +1177,7 @@ describe("RoomAppHost App-instance transport lifetime", () => {
 
   it("keeps the handshaken bridge when a catalog refresh returns an equal new definition", () => {
     vi.stubGlobal("MessageChannel", TestMessageChannel)
-    const send = vi.fn(() => true)
+    const send = vi.fn(() => "sent" as const)
     const first = catalogRevision()
     const { rendered, iframe, frameWindow } = mountApp(first, { send })
     const { port } = handshake(iframe, frameWindow)
@@ -1328,7 +1328,7 @@ describe("RoomAppHost App-instance transport lifetime", () => {
 
   it("keeps the handshaken bridge when only App metadata changes", () => {
     vi.stubGlobal("MessageChannel", TestMessageChannel)
-    const send = vi.fn(() => true)
+    const send = vi.fn(() => "sent" as const)
     const first = catalogRevision()
     const { rendered, iframe, frameWindow } = mountApp(first, { send })
     const { port } = handshake(iframe, frameWindow)
@@ -1364,7 +1364,7 @@ describe("RoomAppHost App-instance transport lifetime", () => {
 
   it("re-bootstraps the resident iframe after a real navigation", () => {
     vi.stubGlobal("MessageChannel", TestMessageChannel)
-    const send = vi.fn(() => true)
+    const send = vi.fn(() => "sent" as const)
     const { rendered, iframe, frameWindow } = mountApp(catalogRevision(), {
       send,
     })
@@ -1440,7 +1440,7 @@ describe("RoomAppHost App-instance transport lifetime", () => {
     const nextSnapshot = '{"opaque":"latest"}'
     window.sessionStorage.removeItem(key)
     window.sessionStorage.setItem(key, initialSnapshot)
-    const send = vi.fn(() => true)
+    const send = vi.fn(() => "sent" as const)
     const sendUnicast = vi.fn(() => "sent" as const)
     const respondAgentRequest = vi.fn(() => true)
     const definition = catalogRevision()
@@ -1600,7 +1600,7 @@ describe("RoomAppHost App-instance transport lifetime", () => {
       appInstanceId: "test-app:room",
       self,
       subscribe: () => () => undefined,
-      send: () => true,
+      send: () => "sent" as const,
       subscribeUnicast: () => () => undefined,
       subscribeUnicastResults: () => () => undefined,
       sendUnicast: () => "sent" as const,
@@ -1675,7 +1675,7 @@ describe("RoomAppHost App-instance transport lifetime", () => {
       appInstanceId: "test-app:room",
       self,
       subscribe: () => () => undefined,
-      send: () => true,
+      send: () => "sent" as const,
       subscribeUnicast: () => () => undefined,
       subscribeUnicastResults: () => () => undefined,
       sendUnicast: () => "sent" as const,
@@ -1738,7 +1738,7 @@ describe("RoomAppHost App-instance transport lifetime", () => {
       appInstanceId: "test-app:room",
       self,
       subscribe: () => () => undefined,
-      send: () => true,
+      send: () => "sent" as const,
       subscribeUnicast: () => () => undefined,
       subscribeUnicastResults: () => () => undefined,
       sendUnicast: () => "sent" as const,
@@ -1808,7 +1808,7 @@ describe("RoomAppHost App-instance transport lifetime", () => {
           listener = next
           return () => undefined
         }}
-        send={() => true}
+        send={() => "sent"}
         subscribeUnicast={() => () => undefined}
         subscribeUnicastResults={() => () => undefined}
         sendUnicast={() => "sent" as const}
@@ -1874,7 +1874,7 @@ describe("RoomAppHost App-instance transport lifetime", () => {
           self={self}
           participants={participants}
           subscribe={() => () => undefined}
-          send={() => true}
+          send={() => "sent"}
           subscribeUnicast={() => () => undefined}
           subscribeUnicastResults={() => () => undefined}
           sendUnicast={() => "sent" as const}
@@ -1918,7 +1918,7 @@ describe("RoomAppHost App-instance transport lifetime", () => {
           self={self}
           participants={participants}
           subscribe={() => () => undefined}
-          send={() => true}
+          send={() => "sent"}
           subscribeUnicast={() => () => undefined}
           subscribeUnicastResults={() => () => undefined}
           sendUnicast={() => "sent" as const}
@@ -1948,7 +1948,7 @@ describe("RoomAppHost App-instance transport lifetime", () => {
       appInstanceId: "test-app:room",
       self,
       subscribe: () => () => undefined,
-      send: () => true,
+      send: () => "sent" as const,
       subscribeUnicast: () => () => undefined,
       subscribeUnicastResults: () => () => undefined,
       sendUnicast: () => "sent" as const,
@@ -2035,7 +2035,7 @@ describe("RoomAppHost generated capability host boundary", () => {
       self,
       participants,
       subscribe: () => () => undefined,
-      send: () => true,
+      send: () => "sent" as const,
       subscribeUnicast: () => () => undefined,
       subscribeUnicastResults: () => () => undefined,
       sendUnicast: () => "sent" as const,
@@ -2371,7 +2371,7 @@ describe("RoomAppHost generated capability host boundary", () => {
 
   it("rejects curated transport messages from a generated App", async () => {
     const onEngaged = vi.fn()
-    const send = vi.fn(() => true)
+    const send = vi.fn(() => "sent" as const)
     const sendUnicast = vi.fn(() => "sent" as const)
     const { rendered, port } = await renderGenerated({
       onEngaged,
@@ -2432,7 +2432,7 @@ describe("RoomAppHost generated capability host boundary", () => {
         self={self}
         participants={participants}
         subscribe={() => () => undefined}
-        send={() => true}
+        send={() => "sent"}
         subscribeUnicast={() => () => undefined}
         subscribeUnicastResults={() => () => undefined}
         sendUnicast={() => "sent"}

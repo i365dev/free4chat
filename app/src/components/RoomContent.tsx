@@ -569,7 +569,7 @@ export default function RoomContent({
     taskControlNoticeTaskRequestId,
     taskLocalError,
     roomAppsEnabled,
-    sendRoomAppMessage = () => false,
+    sendRoomAppMessage = () => "delivery_unavailable" as const,
     subscribeRoomAppMessages = () => () => undefined,
     sendRoomAppUnicast,
     subscribeRoomAppUnicast,

@@ -1209,15 +1209,26 @@ describe("useSfuChatRoom — Turnstile boundary", () => {
 
     act(() => {
       expect(
+        result.current.sendRoomAppMessage("reliable", "not-the-room-app", {
+          type: "update",
+        })
+      ).toBe("delivery_unavailable")
+      expect(
+        result.current.sendRoomAppMessage("reliable", appInstanceId, {
+          type: "update",
+          content: "x".repeat(100_000),
+        })
+      ).toBe("unsupported_message")
+      expect(
         result.current.sendRoomAppMessage("reliable", appInstanceId, {
           type: "update",
         })
-      ).toBe(true)
+      ).toBe("sent")
       expect(
         result.current.sendRoomAppMessage("realtime", appInstanceId, {
           type: "cursor",
         })
-      ).toBe(true)
+      ).toBe("sent")
       expect(
         result.current.sendRoomAppUnicast(
           "request_1",

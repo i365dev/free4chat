@@ -29,6 +29,11 @@ const BROWSER_ROOM_APP_CATALOG_CACHE_TTL_MS =
   ROOM_APP_CATALOG_REFRESH_INTERVAL_MS - 1_000
 
 export type RoomAppLane = "reliable" | "realtime"
+export type RoomAppSendResult =
+  | "sent"
+  | "delivery_unavailable"
+  | "unsupported_message"
+  | "rate_limited"
 
 export function isBoundedRoomAppLocalRecovery(value: unknown): value is string {
   if (typeof value !== "string") return false
@@ -414,7 +419,7 @@ export type RoomAppHostMessage =
   | {
       type: "error"
       appInstanceId: string
-      error: "unsupported_message" | "rate_limited"
+      error: Exclude<RoomAppSendResult, "sent">
     }
   | {
       type: "error"

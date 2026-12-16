@@ -20,6 +20,7 @@ import {
   roomAppUnicastRateGuard,
   serializedRoomAppBytes,
   type RoomAppLane,
+  type RoomAppSendResult,
   type RoomAppUnicastEnvelope,
   type RoomAppUnicastResult,
   type RoomAppAgentRequestEnvelope,
@@ -5338,7 +5339,7 @@ export function useSfuChatRoom(
       lane: RoomAppLane,
       appInstanceId: string,
       payload: Record<string, unknown>
-    ): boolean => {
+    ): RoomAppSendResult => {
       if (
         !roomAppsEnabledRef.current ||
         !roomAppChannelsReadyRef.current ||
@@ -5352,7 +5353,7 @@ export function useSfuChatRoom(
             appInstanceId,
             reason: "not_ready",
           })
-        return false
+        return "delivery_unavailable"
       }
       const encoded = encodeRoomAppEnvelope({
         appInstanceId,
@@ -5366,7 +5367,7 @@ export function useSfuChatRoom(
             appInstanceId,
             reason: "invalid_envelope",
           })
-        return false
+        return "unsupported_message"
       }
       const bytes = new TextEncoder().encode(encoded).byteLength
       if (!roomAppOutboundRateRef.current.allow(lane, bytes)) {
@@ -5377,7 +5378,7 @@ export function useSfuChatRoom(
             appInstanceId,
             reason: "rate_limited",
           })
-        return false
+        return "rate_limited"
       }
       const channel = localRoomAppChannelsRef.current.get(lane)
       if (!channel || channel.readyState !== "open") {
@@ -5387,7 +5388,7 @@ export function useSfuChatRoom(
             appInstanceId,
             reason: "channel_unavailable",
           })
-        return false
+        return "delivery_unavailable"
       }
       channel.send(encoded)
       if (lane === "reliable")
@@ -5399,7 +5400,7 @@ export function useSfuChatRoom(
       roomAppStatsRef.current.bytesSent += bytes
       if (lane === "reliable") roomAppStatsRef.current.reliableMessages += 1
       else roomAppStatsRef.current.realtimeMessages += 1
-      return true
+      return "sent"
     },
     [roomName, roomAppDiagnostic]
   )

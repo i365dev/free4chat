@@ -84,7 +84,7 @@ const baseHookReturn = {
   runtimeConnectionStatus: "idle" as const,
   leaveRoom: vi.fn(),
   roomAppsEnabled: false,
-  sendRoomAppMessage: vi.fn(() => false),
+  sendRoomAppMessage: vi.fn(() => "delivery_unavailable" as const),
   subscribeRoomAppMessages: vi.fn(() => () => undefined),
   sendRoomAppUnicast: vi.fn(() => "delivery_unavailable"),
   subscribeRoomAppUnicast: vi.fn(() => () => undefined),

@@ -129,7 +129,7 @@ const baseHookReturn = {
   runtimeConnectionStatus: "idle" as const,
   leaveRoom: vi.fn(),
   roomAppsEnabled: false,
-  sendRoomAppMessage: vi.fn(() => false),
+  sendRoomAppMessage: vi.fn(() => "delivery_unavailable" as const),
   subscribeRoomAppMessages: vi.fn(() => () => undefined),
   sendRoomAppUnicast: vi.fn(() => "delivery_unavailable"),
   subscribeRoomAppUnicast: vi.fn(() => () => undefined),
@@ -4067,7 +4067,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       vi.stubEnv("NODE_ENV", "production")
       vi.useFakeTimers()
       const appInstanceId = roomAppInstanceId("test-room", "test-app-1")
-      const sendRoomAppMessage = vi.fn(() => true)
+      const sendRoomAppMessage = vi.fn(() => "sent" as const)
       const incomingListeners = new Set<
         (message: RoomAppTransportEnvelope) => void
       >()
@@ -4156,7 +4156,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
     it("applies a metadata-only catalog refresh without resetting a resident App", async () => {
       vi.stubEnv("NODE_ENV", "production")
       vi.useFakeTimers()
-      const sendRoomAppMessage = vi.fn(() => true)
+      const sendRoomAppMessage = vi.fn(() => "sent" as const)
       const catalogLoader = vi
         .spyOn(roomAppModule, "loadProductionRoomAppCatalog")
         .mockResolvedValueOnce(TEST_ROOM_APP_CATALOG)
