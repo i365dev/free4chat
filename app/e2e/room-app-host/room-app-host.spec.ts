@@ -377,6 +377,7 @@ async function expectAppFillsStage(page: Page, state: string) {
 }
 
 test("direct App fills Stage during verification, failure and connected retry", async ({
+  browser,
   page,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "chromium-desktop")
@@ -439,6 +440,33 @@ test("direct App fills Stage during verification, failure and connected retry", 
     await expect(host(page).getByText("ready", { exact: true })).toBeVisible()
     await expect(page.getByTestId("room-app-connecting-banner")).toHaveCount(0)
     await expectAppFillsStage(page, `${width}px connected`)
+    if (width === 390) {
+      const second = await browser.newContext({ viewport: { width, height } })
+      try {
+        const guest = await second.newPage()
+        await installFixtureRoomApp(guest)
+        await installExternalRuntimeStubs(guest)
+        await installMediaShim(guest)
+        await guest.goto(`/room?id=${slug}&app=${FIXTURE_ROOM_APP_ID}`)
+        const invite = host(page).getByRole("button", {
+          name: "Invite to this activity",
+        })
+        await expect(invite).toBeVisible()
+        await expect(
+          host(page).getByTestId("room-app-solo-invite")
+        ).toHaveCount(0)
+        await enterControl(page).click()
+        const close = host(page).getByRole("button", { name: "Close" })
+        for (const control of [exitControl(page), close]) {
+          await expectInsideViewport(page, control, "two-person app control")
+          await control.click({ trial: true })
+        }
+        await exitControl(page).click()
+        await expect(host(page)).toHaveAttribute("data-layout", "stage")
+      } finally {
+        await second.close()
+      }
+    }
   }
 })
 
