@@ -1249,7 +1249,9 @@ export default function RoomContent({
     // connected count the participant grid already shows.
     const connectedCount = participants.length
     const parts = [
-      `${connectedCount} participant${connectedCount === 1 ? "" : "s"}`,
+      optimisticRoomAppShell && connectedCount === 0
+        ? "Solo preview"
+        : `${connectedCount} participant${connectedCount === 1 ? "" : "s"}`,
     ]
     const taskActivity = activeTaskActivities[0]
     const roomActivity = activeTask
@@ -2706,6 +2708,10 @@ export default function RoomContent({
     setTimeout(() => setRoomLinkCopied(false), 2000)
   }
 
+  const verificationFailureCopy =
+    !error || /^[a-z0-9_]+$/.test(error)
+      ? "Human check couldn't complete. Please try again."
+      : error
   const showInlineVerification =
     optimisticRoomAppShell &&
     (connectionStatus === "verification_failed" || turnstileInteractive)
@@ -2800,8 +2806,7 @@ export default function RoomContent({
                   Verification failed
                 </p>
                 <p className="max-w-sm text-sm text-gray-500">
-                  {error ||
-                    "We couldn't verify you're human. Please try again."}
+                  {verificationFailureCopy}
                 </p>
               </>
             ) : (
@@ -2899,7 +2904,7 @@ export default function RoomContent({
           >
             <span className="max-w-md text-center text-gray-300">
               {connectionStatus === "verification_failed"
-                ? error || "We couldn't verify you're human. Please try again."
+                ? verificationFailureCopy
                 : "Verification required to sync live voice & multiplayer."}
             </span>
             {connectionStatus === "verification_failed" && (
@@ -2984,7 +2989,7 @@ export default function RoomContent({
               Verification failed
             </p>
             <p className="max-w-sm text-sm text-gray-500">
-              {error || "We couldn't verify you're human. Please try again."}
+              {verificationFailureCopy}
             </p>
             <button
               type="button"
@@ -3258,7 +3263,7 @@ export default function RoomContent({
         </div>
       </header>
 
-      {error !== "" && (
+      {error !== "" && connectionStatus !== "verification_failed" && (
         <div
           className={`${
             isStageAppFullscreen
@@ -3331,7 +3336,7 @@ export default function RoomContent({
 
       <div
         ref={containerRef}
-        className="room-content flex flex-1 flex-col overflow-hidden max-md:relative md:flex-row"
+        className="room-content flex min-w-0 flex-1 flex-col overflow-hidden max-md:relative md:flex-row"
       >
         {/* Phone composition. Below `md` the participant/Stage panel is hidden
             by default so the Room/Task interaction owns the viewport, and the
@@ -3375,7 +3380,7 @@ export default function RoomContent({
             data-stage-surface={showPeopleStage ? "people" : "content"}
             className={`room-panel room-participants-panel ${
               stagePanelVisible ? "flex" : "hidden md:flex"
-            } flex-1 flex-col overflow-hidden border-b border-gray-800 md:flex-none md:border-b-0 md:border-r`}
+            } min-w-0 max-w-full flex-1 flex-col overflow-hidden border-b border-gray-800 md:flex-none md:border-b-0 md:border-r`}
             style={
               isStageAppFullscreen
                 ? { width: "100%" }
@@ -3398,7 +3403,7 @@ export default function RoomContent({
                 getLocalRoomAuth={getLocalRoomAuth}
               />
             </div>
-            <div className="room-stage-inner relative flex flex-1 flex-col overflow-hidden">
+            <div className="room-stage-inner relative flex w-full min-w-0 max-w-full flex-1 flex-col overflow-hidden">
               {showPeopleStage && (
                 <div className="room-stage-intro" aria-hidden="true">
                   <span>01 / DEEP SPACE RELAY</span>
@@ -3771,7 +3776,9 @@ export default function RoomContent({
                       aria-hidden={!visible || reconnectBlocked}
                       inert={!visible || reconnectBlocked}
                       className={
-                        visible ? "flex min-h-0 flex-1 flex-col" : "hidden"
+                        visible
+                          ? "flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col"
+                          : "hidden"
                       }
                     >
                       <RoomAppHost

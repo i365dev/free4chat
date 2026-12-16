@@ -1634,8 +1634,8 @@ describe("RoomAppHost App-instance transport lifetime", () => {
     expect(await screen.findByText("Copied!")).toBeInTheDocument()
     expect(onInvite).toHaveBeenCalledTimes(1)
     expect(
-      screen.getByRole("button", { name: "Invite to this activity" })
-    ).toHaveTextContent("Invite")
+      screen.queryByRole("button", { name: "Invite to this activity" })
+    ).not.toBeInTheDocument()
 
     // Presence of an Agent participant must NOT suppress the solo-Human cue.
     rendered.rerender(

@@ -348,6 +348,100 @@ async function expectNoPageOverflow(page: Page, what: string) {
   ).toBeLessThanOrEqual(metrics.clientWidth + TOLERANCE)
 }
 
+/**
+ * Measure the iframe's actual layout viewport, not just the outer shell.
+ * The 1px desktop divider is outside clientWidth. The fixture loads
+ * cross-origin through the normal sandbox; Playwright evaluates in the frame.
+ */
+async function expectAppFillsStage(page: Page, state: string) {
+  const stage = await roomStage(page).evaluate((element) => ({
+    x: element.getBoundingClientRect().left + element.clientLeft,
+    width: element.clientWidth,
+  }))
+  const outer = await host(page).boundingBox()
+  const iframe = await appIframe(page).boundingBox()
+  expect(outer).not.toBeNull()
+  expect(iframe).not.toBeNull()
+  for (const box of [outer!, iframe!]) {
+    expect(Math.abs(box.x - stage.x), state).toBeLessThanOrEqual(TOLERANCE)
+    expect(Math.abs(box.width - stage.width), state).toBeLessThanOrEqual(
+      TOLERANCE
+    )
+  }
+  const inner = await appIframe(page)
+    .contentFrame()
+    .locator("html")
+    .evaluate(() => window.innerWidth)
+  expect(Math.abs(inner - stage.width), state).toBeLessThanOrEqual(TOLERANCE)
+  await expectNoPageOverflow(page, state)
+}
+
+test("direct App fills Stage during verification, failure and connected retry", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium-desktop")
+  await installFixtureRoomApp(page)
+  await installExternalRuntimeStubs(page)
+  await installMediaShim(page)
+  for (const { width, height } of [
+    { width: 390, height: 844 },
+    { width: 1440, height: 900 },
+  ]) {
+    await page.setViewportSize({ width, height })
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    // A local, single-use failure models verification rejection without
+    // sending an actual request to Turnstile. Retry uses the local Worker.
+    await page.route(
+      "**/api/sfu/session",
+      async (route) => {
+        await gate
+        await route.fulfill({
+          status: 403,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "turnstile_error" }),
+        })
+      },
+      { times: 1 }
+    )
+    const slug = `stage-geometry-${width}-${Date.now().toString(36)}`
+    try {
+      await page.goto(`/room?id=${slug}&app=${FIXTURE_ROOM_APP_ID}`)
+      await expect(page.getByTestId("room-app-connecting-banner")).toBeVisible()
+      await expect(appIframe(page)).toBeVisible()
+      await expectAppFillsStage(page, `${width}px connecting`)
+      if (width < 768)
+        await expect(page.getByTestId("room-mobile-signal")).toHaveText(
+          "Solo preview"
+        )
+    } finally {
+      release()
+    }
+
+    const retry = page.getByRole("button", { name: "Retry verification" })
+    await expect(retry).toHaveCount(1)
+    await expect(page.getByText(/Human check couldn't complete/)).toHaveCount(1)
+    await expect(
+      page.getByText("turnstile_error", { exact: true })
+    ).toHaveCount(0)
+    await expectAppFillsStage(page, `${width}px verification_failed`)
+    await expect(
+      host(page).getByRole("button", { name: "Invite to this activity" })
+    ).toHaveCount(0)
+    await expect(host(page).getByTestId("room-app-solo-invite")).toBeVisible()
+
+    await retry.click()
+    await expect(page.getByTestId("room-optimistic-app-bar")).not.toContainText(
+      "Human check couldn't complete"
+    )
+    await expect(host(page).getByText("ready", { exact: true })).toBeVisible()
+    await expect(page.getByTestId("room-app-connecting-banner")).toHaveCount(0)
+    await expectAppFillsStage(page, `${width}px connected`)
+  }
+})
+
 test("joining warp fills desktop and phone viewports", async ({
   page,
 }, testInfo) => {

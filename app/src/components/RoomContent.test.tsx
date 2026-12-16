@@ -3167,9 +3167,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
 
       fireEvent.click(within(host).getByRole("button", { name: "Fullscreen" }))
       expect(host).toHaveAttribute("data-layout", "fullscreen")
-      fireEvent.click(
-        within(host).getByRole("button", { name: "Invite to this activity" })
-      )
+      fireEvent.click(within(host).getByRole("button", { name: "Copy Link" }))
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2))
       expect(writeText).toHaveBeenLastCalledWith(
         `${window.location.origin}/room?id=test-room&app=test-app-1`
@@ -3327,7 +3325,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
         connectionStatus: "verification_failed",
         roomAppsEnabled: false,
         participants: [],
-        error: "Turnstile failed",
+        error: "turnstile_error",
       })
       view.rerender(
         <RoomContent
@@ -3341,7 +3339,14 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       expect(screen.getByTestId("room-app-host")).toBe(host)
       expect(screen.getByTestId("room-app-iframe")).toBe(iframe)
       const bar = screen.getByTestId("room-app-inline-verification")
-      expect(bar).toHaveTextContent("Turnstile failed")
+      expect(bar).toHaveTextContent("Human check couldn't complete")
+      expect(screen.getAllByText(/Human check couldn't complete/)).toHaveLength(
+        1
+      )
+      expect(screen.queryByText("turnstile_error")).toBeNull()
+      expect(screen.getByTestId("room-mobile-signal")).toHaveTextContent(
+        "Solo preview"
+      )
       const turnstileMount = screen.getByTestId("turnstile-mount")
       expect(turnstileMount.className).not.toContain("room-warp__turnstile")
       expect(turnstileMount.className).not.toContain(
@@ -3822,7 +3827,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
 
       fireEvent.click(
         within(slotHost("test-app-2")).getByRole("button", {
-          name: "Invite to this activity",
+          name: "Copy Link",
         })
       )
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2))
@@ -3877,9 +3882,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       completeHandshake(frameWindow, "test-app-3", port)
       await within(host).findByText("ready")
 
-      fireEvent.click(
-        within(host).getByRole("button", { name: "Invite to this activity" })
-      )
+      fireEvent.click(within(host).getByRole("button", { name: "Copy Link" }))
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
       expect(writeText).toHaveBeenLastCalledWith(
         `${window.location.origin}/room?id=test-room&type=screenshare&app=test-app-3`
@@ -3953,9 +3956,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
           `${window.location.origin}/room?id=test-room&type=screenshare&app=${id}`
         )
 
-        fireEvent.click(
-          within(host).getByRole("button", { name: "Invite to this activity" })
-        )
+        fireEvent.click(within(host).getByRole("button", { name: "Copy Link" }))
         await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2))
         expect(writeText).toHaveBeenLastCalledWith(
           `${window.location.origin}/room?id=test-room&type=screenshare&app=${id}`
@@ -4429,7 +4430,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
 
       fireEvent.click(
         within(slotHost("test-app-1")).getByRole("button", {
-          name: "Invite to this activity",
+          name: "Copy Link",
         })
       )
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
@@ -4478,7 +4479,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       )
       fireEvent.click(
         within(slotHost("test-app-1")).getByRole("button", {
-          name: "Invite to this activity",
+          name: "Copy Link",
         })
       )
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2))

@@ -1430,7 +1430,7 @@ export default function RoomAppHost({
   return (
     <section
       aria-label={app.label}
-      className={`flex min-h-0 flex-1 flex-col overflow-hidden bg-gray-950 ${
+      className={`flex min-h-0 w-full min-w-0 max-w-full flex-1 flex-col overflow-hidden bg-gray-950 ${
         isFullscreen ? "room-app-host--fullscreen" : ""
       }`}
       data-layout={isFullscreen ? "fullscreen" : "stage"}
@@ -1438,7 +1438,7 @@ export default function RoomAppHost({
     >
       <div className="flex flex-none items-center justify-between gap-2 border-b border-gray-800 px-3 py-2 text-xs text-gray-300">
         <span className="min-w-0 truncate">{app.label}</span>
-        <div className="relative flex flex-none items-center gap-2">
+        <div className="relative flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
           {showReadyStatus ? (
             <span aria-live="polite">
               {failed ? "unavailable" : ready ? "ready" : "connecting…"}
@@ -1450,7 +1450,7 @@ export default function RoomAppHost({
               </span>
             )
           )}
-          {onInvite && (
+          {onInvite && !showSoloInvite && (
             <button
               type="button"
               onClick={() => void handleInvite("header")}
@@ -1511,7 +1511,16 @@ export default function RoomAppHost({
             title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
             className="rounded px-2 py-1 text-gray-400 hover:bg-gray-800 hover:text-white"
           >
-            {isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+            {isFullscreen ? (
+              <>
+                <span className="min-[520px]:hidden">Exit</span>
+                <span className="hidden min-[520px]:inline">
+                  Exit fullscreen
+                </span>
+              </>
+            ) : (
+              "Fullscreen"
+            )}
           </button>
           <button
             type="button"
@@ -1527,10 +1536,7 @@ export default function RoomAppHost({
           data-testid="room-app-solo-invite"
           className="flex flex-none flex-wrap items-center justify-between gap-2 border-b border-gray-800 bg-gray-900/80 px-3 py-1.5 text-xs text-gray-300"
         >
-          <span
-            className="min-w-0 flex-1 truncate text-gray-300"
-            title="Only you are in this Room — share the link to invite others"
-          >
+          <span className="min-w-0 flex-1 basis-28 break-words text-gray-300">
             Only you are in this Room — share the link to invite others
           </span>
           <div className="relative flex shrink-0 flex-wrap items-center gap-1.5">
@@ -1645,7 +1651,7 @@ export default function RoomAppHost({
           allow={clipboardWriteAllowed ? "clipboard-write" : ""}
           onLoad={sendBootstrap}
           onError={() => setFailed(true)}
-          className="min-h-0 w-full min-w-0 flex-1 border-0"
+          className="block min-h-0 w-full min-w-0 max-w-full flex-1 border-0"
           data-testid="room-app-iframe"
         />
       )}
