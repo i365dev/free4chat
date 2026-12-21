@@ -520,16 +520,21 @@ describe("useSfuChatRoom remote SFU subscriber reliability", () => {
   })
 
   it.each(["media", "socket"])(
-    "resumes deferred %s retries after continuous hidden solo idle",
+    "starts solo idle on hide without another roster update and resumes %s once",
     async (kind) => {
-      const { socket, pc, unmount } = await connect()
+      const { socket, pc, result, unmount } = await connect()
+      await waitFor(() =>
+        expect(result.current.connectionStatus).toBe("connected")
+      )
       vi.useFakeTimers()
       const visibility = vi
         .spyOn(document, "visibilityState", "get")
-        .mockReturnValue("hidden")
-      const local = participant("human-local", [])
-      sendState(socket, roomState([local]))
+        .mockReturnValue("visible")
+      sendState(socket, roomState([participant("human-local", [])]))
+      visibility.mockReturnValue("hidden")
       await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"))
+        // No Room traffic or participant changes while backgrounded.
         await vi.advanceTimersByTimeAsync(15 * 60_000)
       })
       await act(async () => {
@@ -545,6 +550,9 @@ describe("useSfuChatRoom remote SFU subscriber reliability", () => {
       await act(async () => {
         document.dispatchEvent(new Event("visibilitychange"))
         await flushAsync()
+        expect(TestWebSocket.instances).toHaveLength(2)
+        document.dispatchEvent(new Event("visibilitychange"))
+        await vi.advanceTimersByTimeAsync(10_000)
       })
       expect(TestWebSocket.instances).toHaveLength(2)
       expect(TestPeerConnection.instances).toHaveLength(

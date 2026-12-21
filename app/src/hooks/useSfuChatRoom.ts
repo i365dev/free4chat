@@ -1036,7 +1036,7 @@ export function useSfuChatRoom(
   // Gate retries only. Never close an established connection on a timer.
   const idleSince = useRef<number | null>(null)
   const deferredRetry = useRef<"socket" | "media" | null>(null)
-  const idleRetryPaused = useCallback(() => {
+  const updateIdleClock = useCallback(() => {
     const localId = sessionRef.current?.participantId
     if (
       document.visibilityState !== "hidden" ||
@@ -1047,14 +1047,21 @@ export function useSfuChatRoom(
       localScreenTrackRef.current?.readyState === "live"
     ) {
       idleSince.current = null
-      return false
+      return
     }
     idleSince.current ??= Date.now()
-    return Date.now() - idleSince.current >= 15 * 60_000
   }, [])
 
+  const idleRetryPaused = useCallback(
+    () =>
+      document.visibilityState === "hidden" &&
+      idleSince.current !== null &&
+      Date.now() - idleSince.current >= 15 * 60_000,
+    []
+  )
+
   const rebuildParticipants = useCallback(() => {
-    idleRetryPaused()
+    updateIdleClock()
     const state = roomStateRef.current
     const session = sessionRef.current
     const localId = session?.participantId
@@ -1135,7 +1142,7 @@ export function useSfuChatRoom(
       })
     }
     setParticipants(list)
-  }, [roomName, idleRetryPaused])
+  }, [roomName, updateIdleClock])
 
   const sendSocketMessage = useCallback((message: object): boolean => {
     const socket = websocketRef.current
@@ -5091,21 +5098,34 @@ export function useSfuChatRoom(
     idleRetryPaused,
   ])
 
+  const resumeDeferredRetry = useCallback(() => {
+    if (
+      idleSince.current !== null ||
+      closingRef.current ||
+      roomTerminalRef.current
+    )
+      return
+    const pending = deferredRetry.current
+    deferredRetry.current = null
+    // A new media session also replaces the signaling socket.
+    if (pending === "media") void reconnectMedia()
+    else if (pending === "socket" && roomReconnectActiveRef.current)
+      connectWebSocket()
+  }, [connectWebSocket, reconnectMedia])
+
   useEffect(() => {
-    const resume = () => {
-      if (idleRetryPaused() || closingRef.current || roomTerminalRef.current)
-        return
-      const pending = deferredRetry.current
-      deferredRetry.current = null
-      // A new media session also replaces the signaling socket.
-      if (pending === "media") void reconnectMedia()
-      else if (pending === "socket" && roomReconnectActiveRef.current)
-        connectWebSocket()
+    const handleVisibilityChange = () => {
+      // A quiet solo Room may receive no roster updates after the tab hides.
+      updateIdleClock()
+      resumeDeferredRetry()
     }
-    resume()
-    document.addEventListener("visibilitychange", resume)
-    return () => document.removeEventListener("visibilitychange", resume)
-  }, [participants, idleRetryPaused, connectWebSocket, reconnectMedia])
+    document.addEventListener("visibilitychange", handleVisibilityChange)
+    return () =>
+      document.removeEventListener("visibilitychange", handleVisibilityChange)
+  }, [updateIdleClock, resumeDeferredRetry])
+
+  // A peer joining or local capture starting also ends idle while hidden.
+  useEffect(resumeDeferredRetry, [participants, resumeDeferredRetry])
 
   useEffect(() => {
     if (!enabled || !roomName || !nickNameRef.current) return
