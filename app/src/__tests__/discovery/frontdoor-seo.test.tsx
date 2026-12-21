@@ -15,8 +15,8 @@ vi.mock("next/router", () => ({
 
 import type { DocsNavigation } from "../../common/docsNav"
 import { flattenDocsPages } from "../../common/docsNav"
-import Header, { SiteNav } from "../../components/Header"
 import DiscoveryPageLayout from "../../components/DiscoveryPageLayout"
+import Header, { SiteNav } from "../../components/Header"
 import SeoHead from "../../components/SeoHead"
 import DevelopersPage from "../../pages/developers"
 import Home from "../../pages/index"

@@ -23,7 +23,6 @@ import type {
   RuntimeCapabilityOperation,
   RuntimeCapabilityResult,
 } from "../common/runtimeCapability"
-
 import { trackAnalyticsEvent } from "../common/utils"
 
 interface RoomAppHostProps {
