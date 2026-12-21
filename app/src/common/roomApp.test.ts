@@ -763,7 +763,7 @@ describe("Room App host contract", () => {
     ).toBeNull()
   })
 
-  it("decodes only the bounded engaged milestone without App properties", () => {
+  it("accepts bounded milestone metadata and rejects arbitrary App properties", () => {
     const appInstanceId = "test-app:abc123"
     expect(
       decodeRoomAppClientMessage(
@@ -771,7 +771,13 @@ describe("Room App host contract", () => {
         appInstanceId
       )
     ).toEqual({ type: "milestone", appInstanceId, milestone: "engaged" })
+    expect(
+      decodeRoomAppClientMessage({ type: "milestone" }, appInstanceId)
+    ).toEqual({ type: "milestone", appInstanceId, milestone: "engaged" })
     for (const message of [
+      ...["", "private text", "a".repeat(21), "a@example.com", 42].map(
+        (mode) => ({ type: "milestone", mode })
+      ),
       { type: "milestone", appInstanceId, milestone: "mounted" },
       {
         type: "milestone",

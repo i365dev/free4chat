@@ -3412,6 +3412,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       completeHandshake(frameWindow, "test-app-1", port)
       await waitFor(() =>
         expect(analyticsSpy).toHaveBeenCalledWith("RoomAppMounted", {
+          surface: "url_boot",
           app: "test-app-1",
         })
       )
@@ -3695,6 +3696,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       completeHandshake(frameWindow, "test-app-1", port)
       await waitFor(() =>
         expect(analyticsSpy).toHaveBeenCalledWith("RoomAppMounted", {
+          surface: "url_boot",
           app: "test-app-1",
         })
       )
@@ -5506,6 +5508,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
 
       completeHandshake(frameWindow, "test-app-1", channels[0].port1)
       expect(trackAnalyticsEvent).toHaveBeenCalledWith("RoomAppMounted", {
+        surface: "url_boot",
         app: "test-app-1",
       })
       act(() => {
@@ -5522,6 +5525,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       })
       expect(trackAnalyticsEvent).toHaveBeenCalledTimes(2)
       expect(trackAnalyticsEvent).toHaveBeenLastCalledWith("RoomAppEngaged", {
+        milestone: "engaged",
         app: "test-app-1",
         participantsBucket: "1",
       })
@@ -5647,6 +5651,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       completeHandshake(loadAppIframe(iframe), "test-app-10", channels[0].port1)
 
       expect(trackAnalyticsEvent).toHaveBeenCalledWith("RoomAppMounted", {
+        surface: "url_boot",
         app: "test-app-10",
       })
       await waitFor(() =>
@@ -6727,7 +6732,10 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
             ([event]) => event === "RoomAppMounted"
           )
         expect(mounted()).toHaveLength(1)
-        expect(mounted()[0][1]).toEqual({ appSource: "generated" })
+        expect(mounted()[0][1]).toEqual({
+          surface: "launcher",
+          appSource: "generated",
+        })
         const firstIframe = generatedIframe()
 
         // An Agent publishes a new bundle revision: the resident host is
@@ -6854,6 +6862,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
         )
 
         expect(trackedEvent("RoomAppMounted")).toEqual({
+          surface: "url_boot",
           app: "test-app-1",
           acquisitionPage: "typing-race",
         })
@@ -6866,6 +6875,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
           })
         })
         expect(trackedEvent("RoomAppEngaged")).toEqual({
+          milestone: "engaged",
           app: "test-app-1",
           participantsBucket: "1",
           acquisitionPage: "typing-race",
@@ -6926,7 +6936,12 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
           channels[channels.length - 1].port1
         )
 
+        expect(trackedEvent("RoomAppSwitched")).toEqual({
+          fromApp: "test-app-1",
+          toApp: "test-app-2",
+        })
         expect(trackedEvent("RoomAppMounted")).toEqual({
+          surface: "launcher",
           app: "test-app-2",
           acquisitionPage: "random-teams",
         })
@@ -6954,15 +6969,23 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
           })
         })
 
-        expect(trackedEvent("RoomAppMounted")).toEqual({ app: "test-app-1" })
-        expect(Object.keys(trackedEvent("RoomAppMounted"))).toEqual(["app"])
+        expect(trackedEvent("RoomAppMounted")).toEqual({
+          surface: "url_boot",
+          app: "test-app-1",
+        })
+        expect(Object.keys(trackedEvent("RoomAppMounted"))).toEqual([
+          "app",
+          "surface",
+        ])
         expect(trackedEvent("RoomAppEngaged")).toEqual({
+          milestone: "engaged",
           app: "test-app-1",
           participantsBucket: "1",
         })
         // A direct launch invents no category rather than sending undefined.
         expect(Object.keys(trackedEvent("RoomAppEngaged")).sort()).toEqual([
           "app",
+          "milestone",
           "participantsBucket",
         ])
       })

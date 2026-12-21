@@ -139,6 +139,7 @@ describe("RoomAppHost", () => {
 
   it("reports the first ready App engagement once without sending into the Room", () => {
     vi.stubGlobal("MessageChannel", TestMessageChannel)
+    const onMilestone = vi.fn()
     const onEngaged = vi.fn()
     const send = vi.fn(() => "sent" as const)
     const sendUnicast = vi.fn(() => "sent" as const)
@@ -154,6 +155,7 @@ describe("RoomAppHost", () => {
         subscribeUnicastResults={() => () => undefined}
         sendUnicast={sendUnicast}
         onClose={() => undefined}
+        onMilestone={onMilestone}
         onEngaged={onEngaged}
       />
     )
@@ -187,6 +189,18 @@ describe("RoomAppHost", () => {
       })
     })
 
+    act(() => {
+      port.emit({ type: "milestone" })
+      for (const mode of ["solo", "solo", "duo", "team", "classic", "extra"])
+        port.emit({ type: "milestone", milestone: "round_completed", mode })
+    })
+    expect(onMilestone).toHaveBeenCalledTimes(4)
+    expect(onMilestone).toHaveBeenNthCalledWith(
+      2,
+      "test-app",
+      "round_completed",
+      "duo"
+    )
     expect(onEngaged).toHaveBeenCalledTimes(1)
     expect(onEngaged).toHaveBeenCalledWith("test-app")
     expect(send).not.toHaveBeenCalled()

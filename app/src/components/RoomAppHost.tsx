@@ -8,6 +8,7 @@ import {
   serializedRoomAppBytes,
   validateRoomAppDefinition,
   type RoomAppClientMessage,
+  type RoomAppMilestone,
   type RoomAppDefinition,
   type RoomAppHostMessage,
   type RoomAppParticipantProjection,
@@ -22,6 +23,8 @@ import type {
   RuntimeCapabilityOperation,
   RuntimeCapabilityResult,
 } from "../common/runtimeCapability"
+
+import { trackAnalyticsEvent } from "../common/utils"
 
 interface RoomAppHostProps {
   app: RoomAppDefinition
@@ -90,7 +93,12 @@ interface RoomAppHostProps {
   ) => () => void
   onClose: () => void
   onReady?: (appId: string) => void
-  onEngaged?: (appId: string) => void
+  onEngaged?: (appId: string, mode?: string) => void
+  onMilestone?: (
+    appId: string,
+    milestone: RoomAppMilestone,
+    mode?: string
+  ) => void
   isFullscreen?: boolean
   onToggleFullscreen?: () => void
   onInvite?: () => Promise<boolean>
@@ -652,6 +660,7 @@ export default function RoomAppHost({
   onClose,
   onReady,
   onEngaged,
+  onMilestone,
   isFullscreen = false,
   onToggleFullscreen,
   onInvite,
@@ -679,6 +688,10 @@ export default function RoomAppHost({
   const sharedStateRevisionRef = useRef<number | null>(null)
   const readyNotifiedRef = useRef(false)
   const engagedNotifiedRef = useRef(false)
+  const milestonesRef = useRef(new Set<string>())
+  const handshakeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined
+  )
   const unavailableNotifiedRef = useRef(false)
   const previousParticipantsRef = useRef<RoomAppParticipantProjection[]>([])
   const sendRef = useRef(send)
@@ -962,6 +975,13 @@ export default function RoomAppHost({
     const port = channel.port1
     portRef.current?.close()
     portRef.current = port
+    clearTimeout(handshakeTimer.current)
+    handshakeTimer.current = setTimeout(() => {
+      if (portRef.current === port && !readyRef.current)
+        trackAnalyticsEvent("RoomClientError", {
+          code: "app_handshake_timeout",
+        })
+    }, 15_000)
     port.start()
     port.onmessage = (event) => {
       const message = decodeRoomAppClientMessage(event.data, appInstanceId)
@@ -979,6 +999,7 @@ export default function RoomAppHost({
           setFailed(true)
           return
         }
+        clearTimeout(handshakeTimer.current)
         readyRef.current = true
         setReady(true)
         if (app.source !== "generated") setAgentHostReady(appInstanceId, true)
@@ -1119,9 +1140,22 @@ export default function RoomAppHost({
         return
       }
       if (message.type === "milestone") {
-        if (engagedNotifiedRef.current) return
-        engagedNotifiedRef.current = true
-        onEngaged?.(app.id)
+        const { milestone, mode } = message
+        if (milestone === "engaged") {
+          if (engagedNotifiedRef.current) return
+          engagedNotifiedRef.current = true
+          if (mode) onEngaged?.(app.id, mode)
+          else onEngaged?.(app.id)
+          return
+        }
+        // Reserve one of five slots for the one-shot engagement, even when
+        // round events arrive first. Generated bundles cannot supply metadata.
+        if (app.source === "generated") return
+        const key = milestone + ":" + (mode ?? "")
+        const seen = milestonesRef.current
+        if (seen.size >= 4 || seen.has(key)) return
+        seen.add(key)
+        onMilestone?.(app.id, milestone, mode)
         return
       }
       if (message.type === "sendReliableTo") {
@@ -1200,6 +1234,7 @@ export default function RoomAppHost({
     dispatchGeneratedCapability,
     generatedBundleRevision,
     onEngaged,
+    onMilestone,
     onReady,
     participants,
     post,
@@ -1220,6 +1255,7 @@ export default function RoomAppHost({
   // navigating the iframe — the latter re-runs `sendBootstrap` from `onLoad`,
   // which is already what replaces an obsolete port.
   const retireTransport = useCallback(() => {
+    clearTimeout(handshakeTimer.current)
     denyPendingCapability()
     observeApprovalsRef.current.clear()
     readyRef.current = false

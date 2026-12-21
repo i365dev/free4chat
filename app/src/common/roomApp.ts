@@ -433,6 +433,12 @@ export type RoomAppHostMessage =
         | "duplicate_request_id"
     }
 
+export type RoomAppMilestone =
+  | "engaged"
+  | "round_completed"
+  | "rematch"
+  | "artifact_exported"
+
 export type RoomAppClientMessage =
   | {
       type: "ready"
@@ -459,7 +465,8 @@ export type RoomAppClientMessage =
   | {
       type: "milestone"
       appInstanceId: string
-      milestone: "engaged"
+      milestone: RoomAppMilestone
+      mode?: string
     }
   | {
       type: "sendGeneratedState"
@@ -576,7 +583,34 @@ export function decodeRoomAppClientMessage(
   value: unknown,
   appInstanceId: string
 ): RoomAppClientMessage | null {
-  if (!isRecord(value) || value.appInstanceId !== appInstanceId) return null
+  if (!isRecord(value)) return null
+  // The host owns this private port. Bare milestones can omit the instance,
+  // but an explicit foreign instance must never be accepted.
+  if (value.type === "milestone") {
+    const milestone =
+      value.milestone === undefined ? "engaged" : value.milestone
+    const mode = value.mode
+    if (
+      ("appInstanceId" in value && value.appInstanceId !== appInstanceId) ||
+      Object.keys(value).some(
+        (key) => !["type", "appInstanceId", "milestone", "mode"].includes(key)
+      ) ||
+      (milestone !== "engaged" &&
+        milestone !== "round_completed" &&
+        milestone !== "rematch" &&
+        milestone !== "artifact_exported") ||
+      (mode !== undefined &&
+        (typeof mode !== "string" || !/^[a-z][a-z0-9_-]{0,19}$/.test(mode)))
+    )
+      return null
+    return {
+      type: "milestone",
+      appInstanceId,
+      milestone,
+      ...(typeof mode === "string" ? { mode } : {}),
+    }
+  }
+  if (value.appInstanceId !== appInstanceId) return null
   if (value.type === "setLocalRecovery") {
     if (
       Object.keys(value).length !== 3 ||
@@ -651,12 +685,6 @@ export function decodeRoomAppClientMessage(
         : { error: value.error as string }),
     }
   }
-  if (
-    value.type === "milestone" &&
-    value.milestone === "engaged" &&
-    Object.keys(value).length === 3
-  )
-    return { type: "milestone", appInstanceId, milestone: "engaged" }
   if (value.type === "sendGeneratedState") {
     if (
       typeof value.expectedRevision !== "number" ||

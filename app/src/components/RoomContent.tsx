@@ -38,6 +38,7 @@ import {
   isRoomAppAllowlisted,
   loadProductionRoomAppCatalog,
   resolveProductionRoomAppId,
+  type RoomAppMilestone,
   ROOM_APP_MAX_INSTANCES,
   projectRoomAppParticipants,
   ROOM_APP_CATALOG_REFRESH_INTERVAL_MS,
@@ -454,6 +455,7 @@ export default function RoomContent({
   const [roomAppCatalogLoaded, setRoomAppCatalogLoaded] = useState(
     () => process.env.NODE_ENV === "test"
   )
+  const launchSurfaces = useRef(new Map<string, "launcher" | "peer_sync">())
   const initialRoomAppLaunchAttemptedRef = useRef(false)
   // Room Apps can mount optimistically before the SFU session is ready. Track
   // whether the Room ever reported Apps enabled so a transient
@@ -580,6 +582,12 @@ export default function RoomContent({
     sendGeneratedAppState,
     subscribeGeneratedAppState = () => () => undefined,
   } = useSfuChatRoom(roomName, nickName, roomType, {
+    mountedAppId:
+      activeRoomAppId &&
+      readyRoomAppIds.includes(activeRoomAppId) &&
+      launchedRoomAppIds.includes(activeRoomAppId)
+        ? activeRoomAppId
+        : undefined,
     getTurnstileToken: requestToken,
   })
   if (roomAppsEnabled) roomAppsEverEnabledRef.current = true
@@ -1481,23 +1489,39 @@ export default function RoomContent({
     setActiveGeneratedAppId(null)
   }, [])
 
-  const selectRoomApp = useCallback((appId: string) => {
-    // Exactly the inline strip's behavior: hide fullscreen, launch (or reuse)
-    // the resident host, and make it the current Stage App. The launcher's job
-    // ends at selection — it never owns App lifecycle.
-    setExpandedRoomAppId(null)
-    setExpandedGeneratedAppId(null)
-    setRoomAppsLauncherOpen(false)
-    setLaunchedRoomAppIds((previous) =>
-      previous.includes(appId)
-        ? previous
-        : [...previous, appId].slice(-ROOM_APP_MAX_INSTANCES)
-    )
-    // The curated selection is the Stage owner; the generated Task App stays
-    // resident but must not paint beside it.
-    setActiveGeneratedAppId(null)
-    setActiveRoomAppId(appId)
-  }, [])
+  const selectRoomApp = useCallback(
+    (appId: string, surface: "launcher" | "peer_sync" = "launcher") => {
+      if (!launchedRoomAppIds.includes(appId))
+        launchSurfaces.current.set(appId, surface)
+      if (
+        process.env.NODE_ENV === "production" &&
+        surface === "launcher" &&
+        activeRoomAppId &&
+        activeRoomAppId !== appId
+      ) {
+        const fromApp = resolveProductionRoomAppId(activeRoomAppId)
+        const toApp = resolveProductionRoomAppId(appId)
+        if (fromApp && toApp)
+          trackRoomScopedEvent("RoomAppSwitched", { fromApp, toApp })
+      }
+      // Exactly the inline strip's behavior: hide fullscreen, launch (or reuse)
+      // the resident host, and make it the current Stage App. The launcher's job
+      // ends at selection — it never owns App lifecycle.
+      setExpandedRoomAppId(null)
+      setExpandedGeneratedAppId(null)
+      setRoomAppsLauncherOpen(false)
+      setLaunchedRoomAppIds((previous) =>
+        previous.includes(appId)
+          ? previous
+          : [...previous, appId].slice(-ROOM_APP_MAX_INSTANCES)
+      )
+      // The curated selection is the Stage owner; the generated Task App stays
+      // resident but must not paint beside it.
+      setActiveGeneratedAppId(null)
+      setActiveRoomAppId(appId)
+    },
+    [activeRoomAppId, launchedRoomAppIds, trackRoomScopedEvent]
+  )
 
   const activateScreen = useCallback(() => {
     setRoomAppsLauncherOpen(false)
@@ -1641,7 +1665,10 @@ export default function RoomContent({
         trackRoomScopedEvent(
           "RoomAppMounted",
           withAcquisitionPage(
-            { app: productionAppId },
+            {
+              app: productionAppId,
+              surface: launchSurfaces.current.get(appId) ?? "url_boot",
+            },
             acquisitionPageRef.current
           )
         )
@@ -1658,7 +1685,7 @@ export default function RoomContent({
       trackRoomScopedEvent(
         "RoomAppMounted",
         withAcquisitionPage(
-          { appSource: "generated" },
+          { appSource: "generated", surface: "launcher" },
           acquisitionPageRef.current
         )
       )
@@ -1666,8 +1693,22 @@ export default function RoomContent({
     [roomName, trackRoomScopedEvent]
   )
 
+  const handleRoomAppMilestone = useCallback(
+    (appId: string, milestone: RoomAppMilestone, mode?: string) => {
+      if (process.env.NODE_ENV !== "production") return
+      const app = resolveProductionRoomAppId(appId)
+      if (app)
+        trackRoomScopedEvent("RoomAppMilestone", {
+          app,
+          milestone,
+          ...(mode ? { mode } : {}),
+        })
+    },
+    [trackRoomScopedEvent]
+  )
+
   const handleRoomAppEngaged = useCallback(
-    (appId: string) => {
+    (appId: string, mode?: string) => {
       if (process.env.NODE_ENV !== "production") return
       const productionAppId = resolveProductionRoomAppId(appId)
       if (!productionAppId) {
@@ -1682,7 +1723,11 @@ export default function RoomContent({
         withAcquisitionPage(
           {
             ...(productionAppId
-              ? { app: productionAppId }
+              ? {
+                  app: productionAppId,
+                  milestone: "engaged",
+                  ...(mode ? { mode } : {}),
+                }
               : { appSource: "generated" }),
             participantsBucket: participantsBucket(
               humanParticipantCountRef.current
@@ -3427,7 +3472,7 @@ export default function RoomContent({
                     onClick={() => {
                       const prompt = peerRoomAppPrompt
                       if (!prompt) return
-                      selectRoomApp(prompt.appId)
+                      selectRoomApp(prompt.appId, "peer_sync")
                       if (!isMd) setMobileRoomSheetOpen(true)
                       setPeerRoomAppPrompt(null)
                     }}
@@ -3739,6 +3784,7 @@ export default function RoomContent({
                         showReadyStatus={false}
                         onReady={handleRoomAppReady}
                         onEngaged={handleRoomAppEngaged}
+                        onMilestone={handleRoomAppMilestone}
                         subscribeUnicast={subscribeRoomAppUnicast}
                         subscribeUnicastResults={subscribeRoomAppUnicastResults}
                         sendUnicast={sendRoomAppUnicast}
@@ -3790,6 +3836,7 @@ export default function RoomContent({
                         send={sendRoomAppMessage}
                         onReady={handleRoomAppReady}
                         onEngaged={handleRoomAppEngaged}
+                        onMilestone={handleRoomAppMilestone}
                         subscribeUnicast={subscribeRoomAppUnicast}
                         subscribeUnicastResults={subscribeRoomAppUnicastResults}
                         sendUnicast={sendRoomAppUnicast}
