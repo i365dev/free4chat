@@ -6,6 +6,7 @@ import { buildRoomTimeline } from "../components/TextChatCard"
 import type { SfuRoomState, SfuTrack } from "../sfu/types"
 
 class TestTrack {
+  contentHint = ""
   enabled = true
   readyState = "live"
   stop = vi.fn()
@@ -65,6 +66,9 @@ class TestDataChannel {
 
 class TestPeerConnection {
   static instances: TestPeerConnection[] = []
+  iceConnectionState = "new"
+  oniceconnectionstatechange?: () => void
+  setParameters = vi.fn().mockResolvedValue(undefined)
   static remoteDescriptionFailures = 0
   connectionState = "connected"
   ontrack: ((event: unknown) => void) | null = null
@@ -102,7 +106,11 @@ class TestPeerConnection {
     init: { direction?: "sendonly" | "recvonly" } = {}
   ) {
     const transceiver = {
-      sender: { track },
+      sender: {
+        track,
+        getParameters: () => ({ encodings: [{ active: true }] }),
+        setParameters: this.setParameters,
+      },
       mid: String(this.mids++),
       direction: init.direction ?? "sendonly",
     }
@@ -490,6 +498,122 @@ describe("useSfuChatRoom remote SFU subscriber reliability", () => {
     unmount()
   })
 
+  it("caps a replacement screen even when the first sender rejected parameters", async () => {
+    const { result, pc, unmount } = await connect()
+    pc.setParameters.mockRejectedValueOnce(new Error("unsupported"))
+    getDisplayMedia.mockImplementation(
+      async () => new TestMediaStream([new TestTrack("video")])
+    )
+    await act(async () => {
+      result.current.toggleMicrophone()
+      await flushAsync()
+    })
+    expect(pc.setParameters).not.toHaveBeenCalled()
+    for (let i = 0; i < 3; i++)
+      await act(async () => {
+        await result.current.toggleScreenShare()
+      })
+    expect(getDisplayMedia).toHaveBeenCalledTimes(2)
+    expect(pc.setParameters).toHaveBeenCalledTimes(2)
+    expect(result.current.error).toBe("")
+    unmount()
+  })
+
+  it.each(["media", "socket"])(
+    "starts solo idle on hide without another roster update and resumes %s once",
+    async (kind) => {
+      const { socket, pc, result, unmount } = await connect()
+      await waitFor(() =>
+        expect(result.current.connectionStatus).toBe("connected")
+      )
+      vi.useFakeTimers()
+      const visibility = vi
+        .spyOn(document, "visibilityState", "get")
+        .mockReturnValue("visible")
+      sendState(socket, roomState([participant("human-local", [])]))
+      visibility.mockReturnValue("hidden")
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"))
+        // No Room traffic or participant changes while backgrounded.
+        await vi.advanceTimersByTimeAsync(15 * 60_000)
+      })
+      await act(async () => {
+        if (kind === "media") {
+          pc.connectionState = "failed"
+          pc.onconnectionstatechange?.()
+        } else socket.onclose?.()
+        await vi.advanceTimersByTimeAsync(2000)
+      })
+      expect(TestWebSocket.instances).toHaveLength(1)
+      expect(TestPeerConnection.instances).toHaveLength(1)
+      visibility.mockReturnValue("visible")
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"))
+        await flushAsync()
+        expect(TestWebSocket.instances).toHaveLength(2)
+        document.dispatchEvent(new Event("visibilitychange"))
+        await vi.advanceTimersByTimeAsync(10_000)
+      })
+      expect(TestWebSocket.instances).toHaveLength(2)
+      expect(TestPeerConnection.instances).toHaveLength(
+        kind === "media" ? 2 : 1
+      )
+      unmount()
+    }
+  )
+
+  it.each(["mic", "screen", "peer", "recently solo"])(
+    "keeps hidden retries active with %s",
+    async (activity) => {
+      const { socket, pc, unmount, result } = await connect()
+      vi.useFakeTimers()
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden")
+      const local = participant("human-local", [])
+      const peer = participant("peer", [])
+      sendState(
+        socket,
+        roomState(
+          activity === "peer" || activity === "recently solo"
+            ? [local, peer]
+            : [local]
+        )
+      )
+      await act(async () => {
+        if (activity === "mic") result.current.toggleMicrophone()
+        if (activity === "screen") {
+          getDisplayMedia.mockResolvedValue(
+            new TestMediaStream([new TestTrack("video")])
+          )
+          await result.current.toggleScreenShare()
+        }
+        await vi.advanceTimersByTimeAsync(16 * 60_000)
+      })
+      if (activity === "recently solo") sendState(socket, roomState([local]))
+      await act(async () => {
+        pc.connectionState = "failed"
+        pc.onconnectionstatechange?.()
+        await flushAsync()
+      })
+      expect(TestPeerConnection.instances).toHaveLength(2)
+      unmount()
+    }
+  )
+
+  it("reports terminal ICE failure only once per connection", async () => {
+    const { pc, unmount } = await connect()
+    const track = vi.fn()
+    vi.stubGlobal("umami", { track })
+    for (const state of ["disconnected", "failed", "failed"]) {
+      pc.iceConnectionState = state
+      pc.oniceconnectionstatechange?.()
+    }
+    expect(track).toHaveBeenCalledExactlyOnceWith("RoomClientError", {
+      code: "sfu_ice_failed",
+    })
+    vi.unstubAllGlobals()
+    unmount()
+  })
+
   it("uses a fresh sendonly transceiver for a local screen share beside remote video", async () => {
     const { result, pc, unmount } = await connect()
     // A remote recvonly transceiver has no local sender track. The browser's
@@ -508,6 +632,18 @@ describe("useSfuChatRoom remote SFU subscriber reliability", () => {
     const localTransceiver = pc
       .getTransceivers()
       .find((transceiver) => transceiver.sender.track === screenTrack)
+    expect(getDisplayMedia).toHaveBeenCalledWith({
+      audio: false,
+      video: {
+        width: { ideal: 1280, max: 1280 },
+        height: { ideal: 720, max: 720 },
+        frameRate: { ideal: 15, max: 15 },
+      },
+    })
+    expect(screenTrack.contentHint).toBe("detail")
+    expect(pc.setParameters).toHaveBeenCalledExactlyOnceWith({
+      encodings: [{ active: true, maxBitrate: 600_000 }],
+    })
     expect(localTransceiver).toBeDefined()
     expect(localTransceiver).not.toBe(remoteTransceiver)
     expect(localTransceiver?.direction).toBe("sendonly")
@@ -540,6 +676,12 @@ describe("useSfuChatRoom remote SFU subscriber reliability", () => {
     })
 
     await waitFor(() => expect(TestPeerConnection.instances).toHaveLength(2))
+    expect(
+      TestPeerConnection.instances[1].setParameters
+    ).toHaveBeenCalledExactlyOnceWith({
+      encodings: [{ active: true, maxBitrate: 600_000 }],
+    })
+    expect(getDisplayMedia).toHaveBeenCalledTimes(1)
     expect(pc.connectionState).toBe("closed")
     expect(
       TestPeerConnection.instances[1]

@@ -8,6 +8,10 @@ vi.mock("@common/utils", async () => {
   return { ...actual, trackAnalyticsEvent: vi.fn() }
 })
 
+import {
+  setProductionRoomAppCatalog,
+  EMPTY_ROOM_APP_CATALOG,
+} from "@common/roomApp"
 import { trackAnalyticsEvent } from "@common/utils"
 
 import { useSfuChatRoom } from "./useSfuChatRoom"
@@ -153,6 +157,7 @@ describe("useSfuChatRoom SFU egress analytics", () => {
   })
 
   afterEach(() => {
+    setProductionRoomAppCatalog(EMPTY_ROOM_APP_CATALOG)
     vi.restoreAllMocks()
   })
 
@@ -206,8 +211,18 @@ describe("useSfuChatRoom SFU egress analytics", () => {
         ])
       )
 
+    setProductionRoomAppCatalog([
+      {
+        id: "bingo",
+        label: "Bingo",
+        origin: "https://room-apps.free4.chat",
+        url: "https://room-apps.free4.chat/bingo",
+      },
+    ])
     const { result, unmount } = renderHook(() =>
-      useSfuChatRoom("private-room-id", "Alice", "screenshare")
+      useSfuChatRoom("private-room-id", "Alice", "screenshare", {
+        mountedAppId: "bingo",
+      })
     )
     await waitFor(() => expect(FakePeerConnection.instances).toHaveLength(1))
     const peerConnection = FakePeerConnection.instances[0]
@@ -230,6 +245,7 @@ describe("useSfuChatRoom SFU egress analytics", () => {
       expect(trackAnalyticsEvent).toHaveBeenCalledWith("SFUEgressSample", {
         roomHash: expect.not.stringMatching("private-room-id"),
         roomType: "screenshare",
+        app: "bingo",
         participantBucket: "1",
         audioBytes: 80,
         videoBytes: 20,
@@ -290,7 +306,9 @@ describe("useSfuChatRoom SFU egress analytics", () => {
       )
 
     const { unmount } = renderHook(() =>
-      useSfuChatRoom("room-id", "Alice", "audio")
+      useSfuChatRoom("room-id", "Alice", "audio", {
+        mountedAppId: "unknown-input",
+      })
     )
     await waitFor(() => expect(FakePeerConnection.instances).toHaveLength(1))
     const peerConnection = FakePeerConnection.instances[0]
@@ -317,6 +335,9 @@ describe("useSfuChatRoom SFU egress analytics", () => {
         })
       )
     )
+    expect(
+      vi.mocked(trackAnalyticsEvent).mock.calls.at(-1)?.[1]
+    ).not.toHaveProperty("app")
     unmount()
   })
 })

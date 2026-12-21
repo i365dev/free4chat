@@ -55,7 +55,7 @@ export default function DiscoveryPageLayout({
       <SeoHead
         title={title}
         description={description}
-        path={path}
+        path={path.split(/[?#]/, 1)[0]}
         indexable={indexable}
         jsonLd={jsonLd}
       />

@@ -465,6 +465,8 @@ describe("useSfuChatRoom microphone lifecycle (#402)", () => {
     await waitFor(() =>
       expect(result.current.connectionStatus).toBe("connected")
     )
+    const track = vi.fn()
+    vi.stubGlobal("umami", { track })
     getUserMedia.mockRejectedValueOnce(
       Object.assign(new Error("denied"), { name: "NotAllowedError" })
     )
@@ -479,6 +481,10 @@ describe("useSfuChatRoom microphone lifecycle (#402)", () => {
     expect(result.current.connectionStatus).toBe("connected")
     expect(result.current.error).toBe("")
     expect(localPublishRequests()).toHaveLength(0)
+    expect(track).toHaveBeenCalledWith("RoomClientError", {
+      code: "mic_permission_denied",
+    })
+    vi.unstubAllGlobals()
     // Permission denial never touched the media session, so it must NOT trigger
     // the publication-failure recovery: the same PeerConnection stays in use.
     expect(TestPeerConnection.instances).toHaveLength(1)

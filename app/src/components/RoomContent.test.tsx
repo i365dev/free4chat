@@ -3089,6 +3089,16 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       openAppsLauncher(container)
     }
 
+    // The production catalog resolves asynchronously. Avoid formatting the
+    // whole Room DOM on every poll while its Stage controls are still absent.
+    async function waitForSelectedApp(id: string) {
+      return waitFor(() => {
+        const chip = screen.queryByTestId(`stage-app-${id}`)
+        expect(chip?.getAttribute("aria-pressed")).toBe("true")
+        return chip!
+      })
+    }
+
     /** Launches a curated App and completes its iframe handshake. */
     function launchAndHandshake(appId: string) {
       openAppInLauncher(screen, appId)
@@ -3219,12 +3229,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
         />
       )
 
-      await waitFor(() =>
-        expect(screen.getByTestId("stage-app-test-app-1")).toHaveAttribute(
-          "aria-pressed",
-          "true"
-        )
-      )
+      await waitForSelectedApp("test-app-1")
       const host = slotHost("test-app-1")
       const iframe = slotIframe("test-app-1")
       const frameWindow = loadAppIframe(iframe)
@@ -3412,6 +3417,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       completeHandshake(frameWindow, "test-app-1", port)
       await waitFor(() =>
         expect(analyticsSpy).toHaveBeenCalledWith("RoomAppMounted", {
+          surface: "url_boot",
           app: "test-app-1",
         })
       )
@@ -3695,6 +3701,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       completeHandshake(frameWindow, "test-app-1", port)
       await waitFor(() =>
         expect(analyticsSpy).toHaveBeenCalledWith("RoomAppMounted", {
+          surface: "url_boot",
           app: "test-app-1",
         })
       )
@@ -5194,6 +5201,68 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       expect(channels).toHaveLength(2)
     })
 
+    it("attributes peer opens and reports only the current handshake timeout", async () => {
+      vi.stubEnv("NODE_ENV", "production")
+      const listeners = new Set<(message: RoomAppTransportEnvelope) => void>()
+      renderAppRoom({
+        participants: [localParticipant, remoteSpeaker],
+        subscribeRoomAppMessages: (
+          listener: (message: RoomAppTransportEnvelope) => void
+        ) => {
+          listeners.add(listener)
+          return () => listeners.delete(listener)
+        },
+      })
+      await screen.findByTestId("stage-apps-launcher")
+      act(() => {
+        for (const listener of listeners)
+          listener({
+            protocolVersion: 1,
+            appInstanceId: roomAppInstanceId("test-room", "test-app-1"),
+            lane: "reliable",
+            sourceParticipantId: "peer-bob",
+            payload: { __free4chatHostPresence: "open", appId: "test-app-1" },
+          })
+      })
+      fireEvent.click(
+        within(screen.getByTestId("peer-room-app-prompt")).getByRole("button", {
+          name: "Open",
+        })
+      )
+      vi.mocked(trackAnalyticsEvent).mockClear()
+      vi.useFakeTimers()
+      try {
+        const frame = loadAppIframe(slotIframe("test-app-1"))
+        act(() => vi.advanceTimersByTime(15000))
+        expect(trackAnalyticsEvent).toHaveBeenCalledWith("RoomClientError", {
+          code: "app_handshake_timeout",
+        })
+        completeHandshake(frame, "test-app-1", channels[0].port1)
+        expect(trackAnalyticsEvent).toHaveBeenCalledWith("RoomAppMounted", {
+          app: "test-app-1",
+          surface: "peer_sync",
+        })
+        act(() =>
+          channels[0].port1.emit({
+            type: "milestone",
+            milestone: "rematch",
+            mode: "duo",
+          })
+        )
+        expect(trackAnalyticsEvent).toHaveBeenCalledWith("RoomAppMilestone", {
+          app: "test-app-1",
+          milestone: "rematch",
+          mode: "duo",
+        })
+        expect(trackAnalyticsEvent).not.toHaveBeenCalledWith(
+          "RoomAppSwitched",
+          expect.anything()
+        )
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it("keeps a hidden App's session live without adding outbound traffic", async () => {
       const listeners = new Set<(message: RoomAppTransportEnvelope) => void>()
       const subscribe = vi.fn(
@@ -5491,10 +5560,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
         />
       )
 
-      const appOneButton = await screen.findByTestId("stage-app-test-app-1")
-      await waitFor(() =>
-        expect(appOneButton).toHaveAttribute("aria-pressed", "true")
-      )
+      const appOneButton = await waitForSelectedApp("test-app-1")
       const iframe = within(
         screen.getByTestId("room-app-slot-test-app-1")
       ).getByTestId("room-app-iframe") as HTMLIFrameElement
@@ -5506,6 +5572,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
 
       completeHandshake(frameWindow, "test-app-1", channels[0].port1)
       expect(trackAnalyticsEvent).toHaveBeenCalledWith("RoomAppMounted", {
+        surface: "url_boot",
         app: "test-app-1",
       })
       act(() => {
@@ -5522,6 +5589,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       })
       expect(trackAnalyticsEvent).toHaveBeenCalledTimes(2)
       expect(trackAnalyticsEvent).toHaveBeenLastCalledWith("RoomAppEngaged", {
+        milestone: "engaged",
         app: "test-app-1",
         participantsBucket: "1",
       })
@@ -5636,9 +5704,8 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
         />
       )
 
-      const iframe = (await screen.findByTestId(
-        "room-app-iframe"
-      )) as HTMLIFrameElement
+      await waitForSelectedApp("test-app-10")
+      const iframe = slotIframe("test-app-10")
       expect(trackAnalyticsEvent).not.toHaveBeenCalledWith(
         "RoomAppMounted",
         expect.anything()
@@ -5647,6 +5714,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       completeHandshake(loadAppIframe(iframe), "test-app-10", channels[0].port1)
 
       expect(trackAnalyticsEvent).toHaveBeenCalledWith("RoomAppMounted", {
+        surface: "url_boot",
         app: "test-app-10",
       })
       await waitFor(() =>
@@ -6727,7 +6795,10 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
             ([event]) => event === "RoomAppMounted"
           )
         expect(mounted()).toHaveLength(1)
-        expect(mounted()[0][1]).toEqual({ appSource: "generated" })
+        expect(mounted()[0][1]).toEqual({
+          surface: "launcher",
+          appSource: "generated",
+        })
         const firstIframe = generatedIframe()
 
         // An Agent publishes a new bundle revision: the resident host is
@@ -6854,6 +6925,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
         )
 
         expect(trackedEvent("RoomAppMounted")).toEqual({
+          surface: "url_boot",
           app: "test-app-1",
           acquisitionPage: "typing-race",
         })
@@ -6866,6 +6938,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
           })
         })
         expect(trackedEvent("RoomAppEngaged")).toEqual({
+          milestone: "engaged",
           app: "test-app-1",
           participantsBucket: "1",
           acquisitionPage: "typing-race",
@@ -6926,7 +6999,12 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
           channels[channels.length - 1].port1
         )
 
+        expect(trackedEvent("RoomAppSwitched")).toEqual({
+          fromApp: "test-app-1",
+          toApp: "test-app-2",
+        })
         expect(trackedEvent("RoomAppMounted")).toEqual({
+          surface: "launcher",
           app: "test-app-2",
           acquisitionPage: "random-teams",
         })
@@ -6954,15 +7032,23 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
           })
         })
 
-        expect(trackedEvent("RoomAppMounted")).toEqual({ app: "test-app-1" })
-        expect(Object.keys(trackedEvent("RoomAppMounted"))).toEqual(["app"])
+        expect(trackedEvent("RoomAppMounted")).toEqual({
+          surface: "url_boot",
+          app: "test-app-1",
+        })
+        expect(Object.keys(trackedEvent("RoomAppMounted"))).toEqual([
+          "app",
+          "surface",
+        ])
         expect(trackedEvent("RoomAppEngaged")).toEqual({
+          milestone: "engaged",
           app: "test-app-1",
           participantsBucket: "1",
         })
         // A direct launch invents no category rather than sending undefined.
         expect(Object.keys(trackedEvent("RoomAppEngaged")).sort()).toEqual([
           "app",
+          "milestone",
           "participantsBucket",
         ])
       })

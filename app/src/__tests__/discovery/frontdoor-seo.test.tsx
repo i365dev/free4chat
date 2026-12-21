@@ -15,6 +15,7 @@ vi.mock("next/router", () => ({
 
 import type { DocsNavigation } from "../../common/docsNav"
 import { flattenDocsPages } from "../../common/docsNav"
+import DiscoveryPageLayout from "../../components/DiscoveryPageLayout"
 import Header, { SiteNav } from "../../components/Header"
 import SeoHead from "../../components/SeoHead"
 import DevelopersPage from "../../pages/developers"
@@ -409,4 +410,22 @@ describe("sitemap.xml", () => {
       )
     }
   })
+})
+
+it("keeps discovery canonicals independent of navigation context", () => {
+  render(
+    <DiscoveryPageLayout
+      path="/apps/whiteboard?from=apps#start"
+      title="Whiteboard"
+      h1="Whiteboard"
+      description="Draw"
+      ctaId="whiteboard"
+    >
+      Draw
+    </DiscoveryPageLayout>
+  )
+  expect(document.querySelector('link[rel="canonical"]')).toHaveAttribute(
+    "href",
+    SITE_ORIGIN + "/apps/whiteboard"
+  )
 })

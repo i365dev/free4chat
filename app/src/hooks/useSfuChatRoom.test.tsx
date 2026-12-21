@@ -631,7 +631,6 @@ describe("useSfuChatRoom — Turnstile boundary", () => {
       tokenVisibility.push(document.visibilityState)
       return Promise.resolve(`turnstile-${tokenVisibility.length}`)
     })
-    const addDocumentListener = vi.spyOn(document, "addEventListener")
     const removeDocumentListener = vi.spyOn(document, "removeEventListener")
     const sessionRequests: Array<Record<string, unknown>> = []
     let rejectStaleReconnect!: (response: Response) => void
@@ -698,6 +697,8 @@ describe("useSfuChatRoom — Turnstile boundary", () => {
       configurable: true,
       value: "hidden",
     })
+    // Observe the fresh-admission listener separately from the Room idle listener.
+    const addDocumentListener = vi.spyOn(document, "addEventListener")
     await act(async () => {
       rejectStaleReconnect(await jsonResponse({ error: "unauthorized" }, 401))
     })
@@ -755,7 +756,6 @@ describe("useSfuChatRoom — Turnstile boundary", () => {
 
   it("cancels hidden stale-fallback verification on unmount and removes its visibility listener", async () => {
     const getTurnstileToken = vi.fn().mockResolvedValue("turnstile-token")
-    const addDocumentListener = vi.spyOn(document, "addEventListener")
     const removeDocumentListener = vi.spyOn(document, "removeEventListener")
     let rejectStaleReconnect!: (response: Response) => void
     const staleReconnectPending = new Promise<Response>((resolve) => {
@@ -817,6 +817,8 @@ describe("useSfuChatRoom — Turnstile boundary", () => {
       configurable: true,
       value: "hidden",
     })
+    // Observe the fresh-admission listener separately from the Room idle listener.
+    const addDocumentListener = vi.spyOn(document, "addEventListener")
     await act(async () => {
       rejectStaleReconnect(await jsonResponse({ error: "unauthorized" }, 401))
     })

@@ -22,6 +22,7 @@ export interface SfuEgressStat {
 export type SfuEgressStats = ReadonlyMap<string, SfuEgressStat>
 
 export interface SfuEgressSample extends SfuEgressBytes {
+  app?: string
   totalBytes: number
   intervalMs: number
   sampleReason: SfuEgressSampleReason
@@ -164,7 +165,8 @@ export interface SfuEgressSampler {
   sample(
     source: unknown,
     getStats: StatsSource,
-    reason: SfuEgressSampleReason
+    reason: SfuEgressSampleReason,
+    app?: string
   ): void
 }
 
@@ -185,7 +187,8 @@ export function createSfuEgressSampler(
   const run = (
     nextSource: unknown,
     getStats: StatsSource,
-    reason: SfuEgressSampleReason
+    reason: SfuEgressSampleReason,
+    app?: string
   ): Promise<void> => {
     if (source !== nextSource) {
       source = nextSource
@@ -211,12 +214,15 @@ export function createSfuEgressSampler(
           lastObservedAt === null ? 0 : Math.max(0, observedAt - lastObservedAt)
         previous = current
         lastObservedAt = observedAt
-        if (!delta || totalBytes(delta) === 0) return
+        if (!delta) return
+        const bytes = totalBytes(delta)
+        if (!bytes || (reason === "disconnect" && bytes < 1024)) return
         try {
           emit(
             {
               ...delta,
-              totalBytes: totalBytes(delta),
+              totalBytes: bytes,
+              ...(app ? { app } : {}),
               intervalMs,
               sampleReason: reason,
             },
@@ -232,8 +238,8 @@ export function createSfuEgressSampler(
   }
 
   return {
-    sample(nextSource, getStats, reason) {
-      const runNext = () => run(nextSource, getStats, reason)
+    sample(nextSource, getStats, reason, app) {
+      const runNext = () => run(nextSource, getStats, reason, app)
       const next = pending ? pending.then(runNext, runNext) : runNext()
       let settled: Promise<void>
       settled = next.finally(() => {
