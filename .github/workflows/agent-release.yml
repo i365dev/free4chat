@@ -24,14 +24,14 @@ jobs:
       matrix:
         include:
           - label: darwin-arm64
-            runner: macos-14
+            runner: macos-15
             target: darwin/arm64
             artifact: free4chat-agent-darwin-arm64
           # darwin-amd64 builds on the arm64 macos-14 runner: GOARCH is
           # explicit and the smoke step executes the amd64 binary via the
           # Rosetta 2 runtime present on Apple-silicon GitHub runners.
           - label: darwin-amd64
-            runner: macos-14
+            runner: macos-15
             target: darwin/amd64
             artifact: free4chat-agent-darwin-amd64
           - label: linux-amd64
