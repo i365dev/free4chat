@@ -12,6 +12,7 @@ import {
   decodeRoomAppUnicastEnvelope,
   decodeRoomAppUnicastResult,
   decodeRoomAppAgentRequest,
+  resolveProductionRoomAppId,
   decodeRoomAppEnvelope,
   encodeRoomAppUnicastRequest,
   encodeRoomAppEnvelope,
@@ -317,6 +318,27 @@ function addLocalMediaTrack(
     direction: "sendonly",
     streams: [stream],
   })
+}
+
+async function addScreenTrack(
+  pc: RTCPeerConnection,
+  track: MediaStreamTrack,
+  stream: MediaStream
+) {
+  try {
+    if ("contentHint" in track) track.contentHint = "detail"
+  } catch {
+    // Some browsers expose a read-only hint.
+  }
+  const { sender } = addLocalMediaTrack(pc, track, stream)
+  try {
+    const parameters = sender.getParameters()
+    if (!parameters.encodings.length) parameters.encodings = [{}]
+    for (const encoding of parameters.encodings) encoding.maxBitrate = 600_000
+    await sender.setParameters(parameters)
+  } catch {
+    // Unsupported sender controls must not prevent publication.
+  }
 }
 
 function hasRemoteTrackError(response: SfuApiResponse): boolean {
@@ -687,6 +709,7 @@ const roomMessageToMessage = (
 }
 
 export interface UseSfuChatRoomOptions {
+  mountedAppId?: string
   enabled?: boolean
   /**
    * Called only when creating a brand-new Human SFU session (never on
@@ -958,6 +981,8 @@ export function useSfuChatRoom(
       }
     >()
   )
+  const mountedAppRef = useRef(options.mountedAppId)
+  mountedAppRef.current = options.mountedAppId
   const analyticsContextRef = useRef({ roomName, roomType: resolvedRoomType })
   analyticsContextRef.current = { roomName, roomType: resolvedRoomType }
   if (!sfuEgressSamplerRef.current) {
@@ -1000,13 +1025,36 @@ export function useSfuChatRoom(
       sfuEgressSamplerRef.current?.sample(
         peerConnection,
         () => peerConnection.getStats(),
-        reason
+        reason,
+        resolveProductionRoomAppId(mountedAppRef.current) ?? undefined
       )
     },
     []
   )
 
+  // Track continuous idle time, including changes while already hidden.
+  // Gate retries only. Never close an established connection on a timer.
+  const idleSince = useRef<number | null>(null)
+  const deferredRetry = useRef<"socket" | "media" | null>(null)
+  const idleRetryPaused = useCallback(() => {
+    const localId = sessionRef.current?.participantId
+    if (
+      document.visibilityState !== "hidden" ||
+      !localId ||
+      participantMapRef.current.size !== 1 ||
+      !participantMapRef.current.has(localId) ||
+      localAudioTrackRef.current?.readyState === "live" ||
+      localScreenTrackRef.current?.readyState === "live"
+    ) {
+      idleSince.current = null
+      return false
+    }
+    idleSince.current ??= Date.now()
+    return Date.now() - idleSince.current >= 15 * 60_000
+  }, [])
+
   const rebuildParticipants = useCallback(() => {
+    idleRetryPaused()
     const state = roomStateRef.current
     const session = sessionRef.current
     const localId = session?.participantId
@@ -1087,7 +1135,7 @@ export function useSfuChatRoom(
       })
     }
     setParticipants(list)
-  }, [roomName])
+  }, [roomName, idleRetryPaused])
 
   const sendSocketMessage = useCallback((message: object): boolean => {
     const socket = websocketRef.current
@@ -4123,6 +4171,17 @@ export function useSfuChatRoom(
       })
       rebuildParticipants()
     }
+    let reportedIceFailure = false
+    pc.oniceconnectionstatechange = () => {
+      if (
+        pc === peerConnectionRef.current &&
+        pc.iceConnectionState === "failed" &&
+        !reportedIceFailure
+      ) {
+        reportedIceFailure = true
+        trackAnalyticsEvent("RoomClientError", { code: "sfu_ice_failed" })
+      }
+    }
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === "connected") {
         mediaReconnectAttemptsRef.current = 0
@@ -4597,11 +4656,16 @@ export function useSfuChatRoom(
           !roomReconnectActiveRef.current
         )
           return
+        if (idleRetryPaused()) {
+          deferredRetry.current ??= "socket"
+          return
+        }
         connectWebSocket()
       }, Math.min(1000 * 2 ** attempt, 8000))
     }
     return socket
   }, [
+    idleRetryPaused,
     appendRoomMessage,
     applyRoomState,
     rebuildParticipants,
@@ -4830,7 +4894,7 @@ export function useSfuChatRoom(
         addLocalMediaTrack(pc, audioTrack, new MediaStream([audioTrack]))
       const screenTrack = localScreenTrackRef.current
       if (screenTrack && screenTrack.readyState === "live")
-        addLocalMediaTrack(pc, screenTrack, new MediaStream([screenTrack]))
+        await addScreenTrack(pc, screenTrack, new MediaStream([screenTrack]))
       rebuildParticipants()
 
       const body: Record<string, unknown> = {
@@ -4952,6 +5016,10 @@ export function useSfuChatRoom(
 
   const reconnectMedia = useCallback(async () => {
     if (closingRef.current || mediaReconnectPromiseRef.current) return
+    if (idleRetryPaused()) {
+      deferredRetry.current = "media"
+      return
+    }
     const attempt = mediaReconnectAttemptsRef.current++
     if (attempt >= 5) {
       roomAppDiagnostic.record({ event: "media_reconnect_failed" })
@@ -5016,10 +5084,33 @@ export function useSfuChatRoom(
     } finally {
       mediaReconnectPromiseRef.current = null
     }
-  }, [connectMediaSession, invalidateFreshAdmissionWaits, roomAppDiagnostic])
+  }, [
+    connectMediaSession,
+    invalidateFreshAdmissionWaits,
+    roomAppDiagnostic,
+    idleRetryPaused,
+  ])
+
+  useEffect(() => {
+    const resume = () => {
+      if (idleRetryPaused() || closingRef.current || roomTerminalRef.current)
+        return
+      const pending = deferredRetry.current
+      deferredRetry.current = null
+      // A new media session also replaces the signaling socket.
+      if (pending === "media") void reconnectMedia()
+      else if (pending === "socket" && roomReconnectActiveRef.current)
+        connectWebSocket()
+    }
+    resume()
+    document.addEventListener("visibilitychange", resume)
+    return () => document.removeEventListener("visibilitychange", resume)
+  }, [participants, idleRetryPaused, connectWebSocket, reconnectMedia])
 
   useEffect(() => {
     if (!enabled || !roomName || !nickNameRef.current) return
+    idleSince.current = null
+    deferredRetry.current = null
     closingRef.current = false
     roomTerminalRef.current = false
     roomReconnectActiveRef.current = false
@@ -5206,6 +5297,10 @@ export function useSfuChatRoom(
           error_type: errorType,
         })
       } else {
+        if (err instanceof Error && err.name === "NotAllowedError")
+          trackAnalyticsEvent("RoomClientError", {
+            code: "mic_permission_denied",
+          })
         sfuClientDiagnostic("local_microphone_unavailable", {
           error_type: errorType,
         })
@@ -5274,14 +5369,17 @@ export function useSfuChatRoom(
     }
     try {
       const display = await navigator.mediaDevices.getDisplayMedia({
-        video: true,
+        video: {
+          width: { ideal: 1280, max: 1280 },
+          height: { ideal: 720, max: 720 },
+          frameRate: { ideal: 15, max: 15 },
+        },
         audio: false,
       })
       const track = display.getVideoTracks()[0]
       if (!track) return
       localScreenTrackRef.current = track
       localScreenTrackNameRef.current = `screen-${session.participantId}`
-      addLocalMediaTrack(pc, track, display)
       track.onended = () => {
         if (localScreenTrackRef.current === track) {
           void closePublishedTrack(localScreenTrackNameRef.current)
@@ -5298,6 +5396,7 @@ export function useSfuChatRoom(
         }
       }
       rebuildParticipants()
+      await addScreenTrack(pc, track, display)
       await publishTrack(track, "video", localScreenTrackNameRef.current)
     } catch (err) {
       if (localScreenTrackRef.current && !closingRef.current) {

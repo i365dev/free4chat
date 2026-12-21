@@ -24,6 +24,37 @@ function report(
 }
 
 describe("SFU egress stats", () => {
+  it("drops only small disconnect deltas and snapshots each sample's app", async () => {
+    const emit = vi.fn()
+    const sampler = createSfuEgressSampler(emit)
+    const pc = {}
+    for (const bytesReceived of [0, 1023, 2047, 2048]) {
+      sampler.sample(
+        pc,
+        () =>
+          report({
+            id: "audio",
+            type: "inbound-rtp",
+            kind: "audio",
+            bytesReceived,
+          }),
+        bytesReceived === 2048 ? "pagehide" : "disconnect",
+        bytesReceived === 2047 ? "bingo" : undefined
+      )
+    }
+    await settle()
+    expect(emit).toHaveBeenCalledTimes(2)
+    expect(emit.mock.calls[0][0]).toMatchObject({
+      totalBytes: 1024,
+      app: "bingo",
+    })
+    expect(emit.mock.calls[1][0]).toMatchObject({
+      totalBytes: 1,
+      sampleReason: "pagehide",
+    })
+    expect(emit.mock.calls[1][0]).not.toHaveProperty("app")
+  })
+
   it("samples at a bounded five-minute interval", () => {
     expect(SFU_EGRESS_SAMPLE_INTERVAL_MS).toBe(5 * 60 * 1000)
   })
