@@ -554,6 +554,43 @@ describe("useSfuChatRoom remote SFU subscriber reliability", () => {
     }
   )
 
+  it.each(["mic", "screen", "peer", "recently solo"])(
+    "keeps hidden retries active with %s",
+    async (activity) => {
+      const { socket, pc, unmount, result } = await connect()
+      vi.useFakeTimers()
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden")
+      const local = participant("human-local", [])
+      const peer = participant("peer", [])
+      sendState(
+        socket,
+        roomState(
+          activity === "peer" || activity === "recently solo"
+            ? [local, peer]
+            : [local]
+        )
+      )
+      await act(async () => {
+        if (activity === "mic") result.current.toggleMicrophone()
+        if (activity === "screen") {
+          getDisplayMedia.mockResolvedValue(
+            new TestMediaStream([new TestTrack("video")])
+          )
+          await result.current.toggleScreenShare()
+        }
+        await vi.advanceTimersByTimeAsync(16 * 60_000)
+      })
+      if (activity === "recently solo") sendState(socket, roomState([local]))
+      await act(async () => {
+        pc.connectionState = "failed"
+        pc.onconnectionstatechange?.()
+        await flushAsync()
+      })
+      expect(TestPeerConnection.instances).toHaveLength(2)
+      unmount()
+    }
+  )
+
   it("reports terminal ICE failure only once per connection", async () => {
     const { pc, unmount } = await connect()
     const track = vi.fn()

@@ -1229,3 +1229,82 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
     expect(consoleErrors, "unexpected console errors").toEqual([])
   })
 })
+
+test("direct entry and launcher switches report the visible curated App", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium-desktop")
+  await installFixtureRoomApp(page)
+  await installExternalRuntimeStubs(page)
+  await installMediaShim(page)
+  const events: Array<{ name: string; data: Record<string, unknown> }> = []
+  await page.exposeFunction(
+    "recordAppEvent",
+    (name: string, data: Record<string, unknown>) => {
+      if (name.startsWith("RoomApp")) events.push({ name, data })
+    }
+  )
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      umami: { track: Reflect.get(window, "recordAppEvent") },
+    })
+  })
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport)
+    events.length = 0
+    const slug = `app-entry-${viewport.width}-${Date.now().toString(36)}`
+    await page.goto(`/room?id=${slug}&app=${FIXTURE_ROOM_APP_ID}`)
+    await expect(host(page).getByText("ready", { exact: true })).toBeVisible()
+    await expectAppFillsStage(page, "direct entry")
+    await expect
+      .poll(() => events)
+      .toContainEqual({
+        name: "RoomAppMounted",
+        data: expect.objectContaining({
+          app: FIXTURE_ROOM_APP_ID,
+          surface: "url_boot",
+        }),
+      })
+    await page
+      .frameLocator('[data-testid="room-app-iframe"]')
+      .getByTestId("fixture-ping")
+      .click()
+    await expect
+      .poll(() => events)
+      .toContainEqual({
+        name: "RoomAppEngaged",
+        data: expect.objectContaining({
+          app: FIXTURE_ROOM_APP_ID,
+          milestone: "engaged",
+        }),
+      })
+    const next = FIXTURE_ROOM_APP_EXTRA_IDS[0]
+    await launcherEntry(page).click()
+    await page.getByTestId(`launcher-app-${next}`).click()
+    const slot = page.getByTestId(`room-app-slot-${next}`)
+    await expect(slot.getByText("ready", { exact: true })).toBeVisible()
+    await expectInsideViewport(
+      page,
+      slot.getByTestId("room-app-iframe"),
+      "selected app"
+    )
+    await expect
+      .poll(() => events)
+      .toContainEqual({
+        name: "RoomAppSwitched",
+        data: expect.objectContaining({
+          fromApp: FIXTURE_ROOM_APP_ID,
+          toApp: next,
+        }),
+      })
+    await expect
+      .poll(() => events)
+      .toContainEqual({
+        name: "RoomAppMounted",
+        data: expect.objectContaining({ app: next, surface: "launcher" }),
+      })
+  }
+})

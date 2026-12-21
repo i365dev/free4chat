@@ -5196,6 +5196,68 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       expect(channels).toHaveLength(2)
     })
 
+    it("attributes peer opens and reports only the current handshake timeout", async () => {
+      vi.stubEnv("NODE_ENV", "production")
+      const listeners = new Set<(message: RoomAppTransportEnvelope) => void>()
+      renderAppRoom({
+        participants: [localParticipant, remoteSpeaker],
+        subscribeRoomAppMessages: (
+          listener: (message: RoomAppTransportEnvelope) => void
+        ) => {
+          listeners.add(listener)
+          return () => listeners.delete(listener)
+        },
+      })
+      await screen.findByTestId("stage-apps-launcher")
+      act(() => {
+        for (const listener of listeners)
+          listener({
+            protocolVersion: 1,
+            appInstanceId: roomAppInstanceId("test-room", "test-app-1"),
+            lane: "reliable",
+            sourceParticipantId: "peer-bob",
+            payload: { __free4chatHostPresence: "open", appId: "test-app-1" },
+          })
+      })
+      fireEvent.click(
+        within(screen.getByTestId("peer-room-app-prompt")).getByRole("button", {
+          name: "Open",
+        })
+      )
+      vi.mocked(trackAnalyticsEvent).mockClear()
+      vi.useFakeTimers()
+      try {
+        const frame = loadAppIframe(slotIframe("test-app-1"))
+        act(() => vi.advanceTimersByTime(15000))
+        expect(trackAnalyticsEvent).toHaveBeenCalledWith("RoomClientError", {
+          code: "app_handshake_timeout",
+        })
+        completeHandshake(frame, "test-app-1", channels[0].port1)
+        expect(trackAnalyticsEvent).toHaveBeenCalledWith("RoomAppMounted", {
+          app: "test-app-1",
+          surface: "peer_sync",
+        })
+        act(() =>
+          channels[0].port1.emit({
+            type: "milestone",
+            milestone: "rematch",
+            mode: "duo",
+          })
+        )
+        expect(trackAnalyticsEvent).toHaveBeenCalledWith("RoomAppMilestone", {
+          app: "test-app-1",
+          milestone: "rematch",
+          mode: "duo",
+        })
+        expect(trackAnalyticsEvent).not.toHaveBeenCalledWith(
+          "RoomAppSwitched",
+          expect.anything()
+        )
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it("keeps a hidden App's session live without adding outbound traffic", async () => {
       const listeners = new Set<(message: RoomAppTransportEnvelope) => void>()
       const subscribe = vi.fn(
