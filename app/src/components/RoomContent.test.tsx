@@ -3089,6 +3089,16 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       openAppsLauncher(container)
     }
 
+    // The production catalog resolves asynchronously. Avoid formatting the
+    // whole Room DOM on every poll while its Stage controls are still absent.
+    async function waitForSelectedApp(id: string) {
+      return waitFor(() => {
+        const chip = screen.queryByTestId(`stage-app-${id}`)
+        expect(chip?.getAttribute("aria-pressed")).toBe("true")
+        return chip!
+      })
+    }
+
     /** Launches a curated App and completes its iframe handshake. */
     function launchAndHandshake(appId: string) {
       openAppInLauncher(screen, appId)
@@ -3219,12 +3229,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
         />
       )
 
-      await waitFor(() =>
-        expect(screen.getByTestId("stage-app-test-app-1")).toHaveAttribute(
-          "aria-pressed",
-          "true"
-        )
-      )
+      await waitForSelectedApp("test-app-1")
       const host = slotHost("test-app-1")
       const iframe = slotIframe("test-app-1")
       const frameWindow = loadAppIframe(iframe)
@@ -5555,10 +5560,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
         />
       )
 
-      const appOneButton = await screen.findByTestId("stage-app-test-app-1")
-      await waitFor(() =>
-        expect(appOneButton).toHaveAttribute("aria-pressed", "true")
-      )
+      const appOneButton = await waitForSelectedApp("test-app-1")
       const iframe = within(
         screen.getByTestId("room-app-slot-test-app-1")
       ).getByTestId("room-app-iframe") as HTMLIFrameElement
@@ -5702,9 +5704,8 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
         />
       )
 
-      const iframe = (await screen.findByTestId(
-        "room-app-iframe"
-      )) as HTMLIFrameElement
+      await waitForSelectedApp("test-app-10")
+      const iframe = slotIframe("test-app-10")
       expect(trackAnalyticsEvent).not.toHaveBeenCalledWith(
         "RoomAppMounted",
         expect.anything()
