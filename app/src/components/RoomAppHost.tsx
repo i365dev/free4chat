@@ -98,6 +98,7 @@ interface RoomAppHostProps {
     milestone: RoomAppMilestone,
     mode?: string
   ) => void
+  compactMobileChrome?: boolean
   isFullscreen?: boolean
   onToggleFullscreen?: () => void
   onInvite?: () => Promise<boolean>
@@ -599,7 +600,7 @@ function qrMatrix(value: string): boolean[][] | null {
   return best
 }
 
-function InviteQrCode({ value }: { value: string }) {
+export function InviteQrCode({ value }: { value: string }) {
   const matrix = useMemo(() => qrMatrix(value), [value])
   if (!matrix) {
     return (
@@ -660,6 +661,7 @@ export default function RoomAppHost({
   onReady,
   onEngaged,
   onMilestone,
+  compactMobileChrome = false,
   isFullscreen = false,
   onToggleFullscreen,
   onInvite,
@@ -1471,102 +1473,110 @@ export default function RoomAppHost({
       data-layout={isFullscreen ? "fullscreen" : "stage"}
       data-testid="room-app-host"
     >
-      <div className="flex flex-none items-center justify-between gap-2 border-b border-gray-800 px-3 py-2 text-xs text-gray-300">
-        <span className="min-w-0 truncate">{app.label}</span>
-        <div className="relative flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
-          {showReadyStatus ? (
-            <span aria-live="polite">
-              {failed ? "unavailable" : ready ? "ready" : "connecting…"}
-            </span>
-          ) : (
-            (failed || !ready) && (
+      {compactMobileChrome && !isFullscreen ? (
+        (failed || !ready) && (
+          <span aria-live="polite" className="px-2 text-xs text-gray-300">
+            {failed ? "unavailable" : "connecting…"}
+          </span>
+        )
+      ) : (
+        <div className="flex flex-none items-center justify-between gap-2 border-b border-gray-800 px-3 py-2 text-xs text-gray-300">
+          <span className="min-w-0 truncate">{app.label}</span>
+          <div className="relative flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
+            {showReadyStatus ? (
               <span aria-live="polite">
-                {failed ? "unavailable" : "connecting…"}
+                {failed ? "unavailable" : ready ? "ready" : "connecting…"}
               </span>
-            )
-          )}
-          {onInvite && !showSoloInvite && (
-            <button
-              type="button"
-              onClick={() => void handleInvite("header")}
-              aria-label="Invite to this activity"
-              title="Copy an invite link for this activity"
-              className="rounded px-2 py-1 text-gray-400 hover:bg-gray-800 hover:text-white"
-            >
-              <span aria-live="polite">
-                {copiedSource === "header" ? "Copied!" : "Invite"}
-              </span>
-            </button>
-          )}
-          {onInvite && !showSoloInvite && showShareInvite && (
-            <button
-              type="button"
-              onClick={() => void handleShareInvite("header")}
-              aria-label="Share Invite"
-              title="Share an invite link for this activity"
-              className="rounded px-2 py-1 text-gray-400 hover:bg-gray-800 hover:text-white"
-            >
-              <span aria-live="polite">
-                {sharedSource === "header" ? "Shared!" : "Share"}
-              </span>
-            </button>
-          )}
-          {onInvite && !showSoloInvite && isDesktopViewport && (
-            <>
+            ) : (
+              (failed || !ready) && (
+                <span aria-live="polite">
+                  {failed ? "unavailable" : "connecting…"}
+                </span>
+              )
+            )}
+            {onInvite && !showSoloInvite && (
               <button
                 type="button"
-                onClick={() => setQrOpen((open) => !open)}
-                aria-expanded={qrOpen}
-                aria-label="QR"
-                title="Show invite QR code"
+                onClick={() => void handleInvite("header")}
+                aria-label="Invite to this activity"
+                title="Copy an invite link for this activity"
                 className="rounded px-2 py-1 text-gray-400 hover:bg-gray-800 hover:text-white"
               >
-                QR
-              </button>
-              {qrOpen && (
-                <div
-                  data-testid="room-app-invite-qr"
-                  role="dialog"
-                  aria-label="Invite QR code"
-                  className="absolute right-0 top-full z-50 mt-1 rounded-lg border border-gray-700 bg-white p-2 shadow-xl"
-                >
-                  <InviteQrCode value={inviteLink} />
-                  <p className="mt-1 max-w-[180px] break-all text-center text-[10px] text-gray-800">
-                    {inviteLink}
-                  </p>
-                </div>
-              )}
-            </>
-          )}
-          <button
-            type="button"
-            onClick={onToggleFullscreen}
-            aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
-            aria-pressed={isFullscreen}
-            title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
-            className="rounded px-2 py-1 text-gray-400 hover:bg-gray-800 hover:text-white"
-          >
-            {isFullscreen ? (
-              <>
-                <span className="min-[520px]:hidden">Exit</span>
-                <span className="hidden min-[520px]:inline">
-                  Exit fullscreen
+                <span aria-live="polite">
+                  {copiedSource === "header" ? "Copied!" : "Invite"}
                 </span>
-              </>
-            ) : (
-              "Fullscreen"
+              </button>
             )}
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded px-2 py-1 text-gray-400 hover:bg-gray-800 hover:text-white"
-          >
-            Close
-          </button>
+            {onInvite && !showSoloInvite && showShareInvite && (
+              <button
+                type="button"
+                onClick={() => void handleShareInvite("header")}
+                aria-label="Share Invite"
+                title="Share an invite link for this activity"
+                className="rounded px-2 py-1 text-gray-400 hover:bg-gray-800 hover:text-white"
+              >
+                <span aria-live="polite">
+                  {sharedSource === "header" ? "Shared!" : "Share"}
+                </span>
+              </button>
+            )}
+            {onInvite && !showSoloInvite && isDesktopViewport && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setQrOpen((open) => !open)}
+                  aria-expanded={qrOpen}
+                  aria-label="QR"
+                  title="Show invite QR code"
+                  className="rounded px-2 py-1 text-gray-400 hover:bg-gray-800 hover:text-white"
+                >
+                  QR
+                </button>
+                {qrOpen && (
+                  <div
+                    data-testid="room-app-invite-qr"
+                    role="dialog"
+                    aria-label="Invite QR code"
+                    className="absolute right-0 top-full z-50 mt-1 rounded-lg border border-gray-700 bg-white p-2 shadow-xl"
+                  >
+                    <InviteQrCode value={inviteLink} />
+                    <p className="mt-1 max-w-[180px] break-all text-center text-[10px] text-gray-800">
+                      {inviteLink}
+                    </p>
+                  </div>
+                )}
+              </>
+            )}
+            <button
+              type="button"
+              onClick={onToggleFullscreen}
+              aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+              aria-pressed={isFullscreen}
+              title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+              className="rounded px-2 py-1 text-gray-400 hover:bg-gray-800 hover:text-white"
+            >
+              {isFullscreen ? (
+                <>
+                  <span className="min-[520px]:hidden">Exit</span>
+                  <span className="hidden min-[520px]:inline">
+                    Exit fullscreen
+                  </span>
+                </>
+              ) : (
+                "Fullscreen"
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded px-2 py-1 text-gray-400 hover:bg-gray-800 hover:text-white"
+            >
+              Close
+            </button>
+          </div>
         </div>
-      </div>
-      {showSoloInvite && (
+      )}
+      {!compactMobileChrome && showSoloInvite && (
         <div
           data-testid="room-app-solo-invite"
           className="flex flex-none flex-wrap items-center justify-between gap-2 border-b border-gray-800 bg-gray-900/80 px-3 py-1.5 text-xs text-gray-300"

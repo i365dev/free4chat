@@ -1189,6 +1189,33 @@ describe("RoomAppHost App-instance transport lifetime", () => {
     return { rendered, iframe, frameWindow }
   }
 
+  it("keeps the bridge while compact controls move into fullscreen", () => {
+    vi.stubGlobal("MessageChannel", TestMessageChannel)
+    const definition = catalogRevision()
+    const props = {
+      compactMobileChrome: true,
+      participants: [self],
+      onInvite: async () => true,
+    }
+    const { rendered, iframe, frameWindow } = mountApp(definition, props)
+    expect(screen.getByText("connecting…")).toBeInTheDocument()
+    const { port } = handshake(iframe, frameWindow)
+    expect(screen.queryByText("ready")).toBeNull()
+    expect(screen.queryByText(definition.label)).toBeNull()
+    expect(screen.queryByTestId("room-app-solo-invite")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: /Fullscreen|Close/ })
+    ).toBeNull()
+    rendered.rerender(
+      <RoomAppHost {...baseProps} {...props} app={definition} isFullscreen />
+    )
+    expect(
+      screen.getByRole("button", { name: "Exit fullscreen" })
+    ).toBeVisible()
+    expect(screen.getByTestId("room-app-iframe")).toBe(iframe)
+    expect(port.close).not.toHaveBeenCalled()
+  })
+
   it("keeps the handshaken bridge when a catalog refresh returns an equal new definition", () => {
     vi.stubGlobal("MessageChannel", TestMessageChannel)
     const send = vi.fn(() => "sent" as const)
