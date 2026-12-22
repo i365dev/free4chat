@@ -1891,7 +1891,7 @@ const TextChatCard = memo(function TextChatCard({
             The original Agent left. @ a connected Agent to continue this Task.
           </p>
         )}
-        <div className="room-chat-composer max-md:pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] relative flex flex-none flex-col border-t border-gray-700 p-3">
+        <div className="room-chat-composer relative flex flex-none flex-col border-t border-gray-700 p-3 max-md:pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
           {draftAttachment && (
             <div
               data-testid="composer-attachment"

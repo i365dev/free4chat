@@ -3090,7 +3090,7 @@ export default function RoomContent({
 
   return (
     <main
-      className="room-shell room-shell--live flex h-screen supports-[height:100dvh]:h-[100dvh] flex-col overflow-hidden bg-gray-900 text-white"
+      className="room-shell room-shell--live flex h-screen flex-col overflow-hidden bg-gray-900 text-white supports-[height:100dvh]:h-[100dvh]"
       data-room-app-focus={isStageAppFullscreen ? "true" : undefined}
     >
       {/* A stale reconnect can request fresh Human verification while the
