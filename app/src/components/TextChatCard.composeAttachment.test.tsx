@@ -47,7 +47,7 @@ function renderCard(
     />
   )
   const composer = screen.getByLabelText(
-    "Message the room or @ an Agent"
+    "Message the room or @ an Agent…"
   ) as HTMLTextAreaElement
   const fileInput = view.container.querySelector(
     'input[type="file"]'

@@ -1161,7 +1161,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
     expect(screen.queryByText("U output")).not.toBeInTheDocument()
 
     const composer = screen.getByLabelText(
-      "Message the room or @ an Agent"
+      "Message the room or @ an Agent…"
     ) as HTMLTextAreaElement
     const setter = Object.getOwnPropertyDescriptor(
       HTMLTextAreaElement.prototype,
@@ -1177,7 +1177,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
     expect(
       (
         screen.getByLabelText(
-          "Message the room or @ an Agent"
+          "Message the room or @ an Agent…"
         ) as HTMLTextAreaElement
       ).value
     ).toBe("")
@@ -2319,7 +2319,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
           "Recent instructions may not have reached the Agent"
         )
         const composer = screen.getByRole("textbox", {
-          name: "Message the room or @ an Agent",
+          name: "Message the room or @ an Agent…",
         })
         expect(composer).toBeEnabled()
         fireEvent.change(composer, {
@@ -2480,7 +2480,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       screen.queryByTestId("task-interrupt-and-send")
     ).not.toBeInTheDocument()
 
-    const textarea = screen.getByLabelText("Message the room or @ an Agent")
+    const textarea = screen.getByLabelText("Message the room or @ an Agent…")
     fireEvent.change(textarea, { target: { value: "Try the other approach" } })
     fireEvent.click(screen.getByTestId("task-interrupt-and-send"))
 
@@ -2615,7 +2615,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       "No participating Agent is currently available."
     )
     expect(
-      screen.getByLabelText("Message the room or @ an Agent")
+      screen.getByLabelText("Message the room or @ an Agent…")
     ).toBeDisabled()
     expect(screen.getByLabelText("Send message")).toBeDisabled()
     expect(sendTextMessage).not.toHaveBeenCalled()
@@ -2649,10 +2649,10 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       "@ a connected Agent to continue this Task"
     )
     expect(
-      screen.getByLabelText("Message the room or @ an Agent")
+      screen.getByLabelText("Message the room or @ an Agent…")
     ).toBeEnabled()
 
-    const composer = screen.getByLabelText("Message the room or @ an Agent")
+    const composer = screen.getByLabelText("Message the room or @ an Agent…")
     fireEvent.change(composer, { target: { value: "@Open" } })
     fireEvent.keyDown(composer, { key: "Enter" })
     fireEvent.change(composer, {
@@ -2722,7 +2722,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
     expect(screen.queryByLabelText("Task unavailable")).toBeNull()
     expect(screen.queryByTestId("task-unavailable")).toBeNull()
     expect(
-      screen.getByLabelText("Message the room or @ an Agent")
+      screen.getByLabelText("Message the room or @ an Agent…")
     ).toBeEnabled()
   })
 
@@ -6141,7 +6141,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
         const taskSurfaceSwitch = screen.getByTestId("room-mobile-overflow")
         fireEvent.click(taskSurfaceSwitch)
         expect(screen.getByTestId("room-mobile-sheet")).toBeInTheDocument()
-        expect(taskSurfaceSwitch).toHaveTextContent("Task chat →")
+        expect(taskSurfaceSwitch).toHaveTextContent("Chat")
         expect(taskSurfaceSwitch).toHaveAccessibleName("Open Task chat")
         fireEvent.click(taskSurfaceSwitch)
         expect(screen.queryByTestId("room-mobile-sheet")).toBeNull()

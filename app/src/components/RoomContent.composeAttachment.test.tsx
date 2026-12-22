@@ -213,7 +213,7 @@ describe("Room composer attachment transfer (#363 A1)", () => {
     const sendTextMessage = vi.fn()
     const { container } = renderRoom({ sendFileMessage, sendTextMessage })
     const composer = screen.getByLabelText(
-      "Message the room or @ an Agent"
+      "Message the room or @ an Agent…"
     ) as HTMLTextAreaElement
     const setter = Object.getOwnPropertyDescriptor(
       HTMLTextAreaElement.prototype,
@@ -253,7 +253,7 @@ describe("Room composer attachment transfer (#363 A1)", () => {
     const sendTextMessage = vi.fn()
     const { container } = renderRoom({ sendFileMessage, sendTextMessage })
     const composer = screen.getByLabelText(
-      "Message the room or @ an Agent"
+      "Message the room or @ an Agent…"
     ) as HTMLTextAreaElement
     const setter = Object.getOwnPropertyDescriptor(
       HTMLTextAreaElement.prototype,
@@ -300,7 +300,7 @@ describe("Room composer attachment transfer (#363 A1)", () => {
       .mockRejectedValue(new Error("SFU file data channel is unavailable"))
     const { container } = renderRoom({ sendFileMessage })
     const composer = screen.getByLabelText(
-      "Message the room or @ an Agent"
+      "Message the room or @ an Agent…"
     ) as HTMLTextAreaElement
     const setter = Object.getOwnPropertyDescriptor(
       HTMLTextAreaElement.prototype,
@@ -338,7 +338,7 @@ describe("Active Task attachment path (#363 A2)", () => {
 
     fireEvent.click(screen.getByTestId("interaction-tab-task-T"))
     const composer = screen.getByLabelText(
-      "Message the room or @ an Agent"
+      "Message the room or @ an Agent…"
     ) as HTMLTextAreaElement
     const setter = Object.getOwnPropertyDescriptor(
       HTMLTextAreaElement.prototype,
@@ -539,7 +539,7 @@ describe("Task composer large-paste brief wiring (#409)", () => {
 
     fireEvent.click(screen.getByTestId("interaction-tab-task-T"))
     const composer = screen.getByLabelText(
-      "Message the room or @ an Agent"
+      "Message the room or @ an Agent…"
     ) as HTMLTextAreaElement
     expect(PASTED_BRIEF.length).toBeGreaterThan(2000)
     expect(pasteText(composer, PASTED_BRIEF)).toBe(false)
@@ -581,7 +581,7 @@ describe("Task composer large-paste brief wiring (#409)", () => {
 
     fireEvent.click(screen.getByTestId("interaction-tab-task-T"))
     const composer = screen.getByLabelText(
-      "Message the room or @ an Agent"
+      "Message the room or @ an Agent…"
     ) as HTMLTextAreaElement
     pasteText(composer, PASTED_BRIEF)
 
@@ -616,7 +616,7 @@ describe("Task composer large-paste brief wiring (#409)", () => {
 
     // No Task selected: the ordinary Room composer.
     const composer = screen.getByLabelText(
-      "Message the room or @ an Agent"
+      "Message the room or @ an Agent…"
     ) as HTMLTextAreaElement
     expect(pasteText(composer, PASTED_BRIEF)).toBe(true)
     expect(composer.value).toBe(PASTED_BRIEF)
