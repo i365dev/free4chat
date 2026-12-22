@@ -392,9 +392,11 @@ function UserCard(user: UserCardProps) {
         </div>
 
         <div className="mb-1 flex min-h-[18px] flex-wrap items-center justify-center gap-1">
-          <span className="participant-card__kind rounded-full bg-black/20 px-1.5 py-0.5 text-[9px] text-white/50">
-            {user.kind === "agent" ? "🤖 Agent" : "Human"}
-          </span>
+          {user.kind === "agent" && (
+            <span className="participant-card__kind rounded-full bg-black/20 px-1.5 py-0.5 text-[9px] text-white/50">
+              🤖 Agent
+            </span>
+          )}
           {user.kind === "agent" && user.activity && (
             <span
               data-testid="agent-activity"

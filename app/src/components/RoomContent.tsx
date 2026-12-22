@@ -2294,13 +2294,43 @@ export default function RoomContent({
     activeScreenShares.length === 0 &&
     !showTaskLiveView
   const compactMobileStageHeader = !isMd && stageAppVisible
-  const showMobileChatMic =
-    !isMd && !mobileSheetVisible && !isStageAppFullscreen
-  const showToolbarMic = isMd || mobileSheetVisible
+  const mobilePanelRef = useRef<HTMLDivElement>(null)
+  const panelTrigger = useRef<HTMLButtonElement | null>(null)
+  const hasAgentContext =
+    participants.some((p) => p.kind === "agent") || taskProjections.length > 0
 
   useEffect(() => {
-    if (!stageAppVisible || isMd) setMobilePanel(null)
-  }, [isMd, stageAppVisible])
+    setMobilePanel(null)
+    if (!isMd || !hasAgentContext) setAgentInviteOpen(false)
+  }, [isMd, isStageAppFullscreen, mobileSheetVisible, hasAgentContext])
+
+  useEffect(() => {
+    if (!mobilePanel) return
+    mobilePanelRef.current?.focus()
+    const dismiss = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !mobilePanelRef.current?.contains(event.target) &&
+        !panelTrigger.current?.contains(event.target)
+      )
+        setMobilePanel(null)
+    }
+    const escape = (event: KeyboardEvent) => {
+      if (
+        event.key !== "Escape" ||
+        mobilePanelRef.current?.querySelector('[role="dialog"]')
+      )
+        return
+      setMobilePanel(null)
+      panelTrigger.current?.focus()
+    }
+    document.addEventListener("pointerdown", dismiss, true)
+    window.addEventListener("keydown", escape)
+    return () => {
+      document.removeEventListener("pointerdown", dismiss, true)
+      window.removeEventListener("keydown", escape)
+    }
+  }, [mobilePanel])
 
   // Peer Stage discovery: a teammate's host-presence beacon (or a valid
   // curated App message) offers a one-click Open prompt. It never hijacks the
@@ -2385,7 +2415,7 @@ export default function RoomContent({
 
   // Escape closes the phone sheet, exactly like its explicit close control.
   useEffect(() => {
-    if (!mobileSheetVisible) return
+    if (!mobileSheetVisible || mobilePanel) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return
       setMobileSheetReturnInteraction(null)
@@ -2393,7 +2423,7 @@ export default function RoomContent({
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [mobileSheetVisible])
+  }, [mobileSheetVisible, mobilePanel])
 
   // Saved generated-App return targets must not survive navigation to another
   // interaction while the people/Stage sheet is open.
@@ -2747,8 +2777,8 @@ export default function RoomContent({
     })
   }
 
-  const copyRoomLink = async () => {
-    const inviteAppId = visibleRoomApp?.id
+  const copyRoomLink = async (roomOnly = false) => {
+    const inviteAppId = roomOnly ? undefined : visibleRoomApp?.id
     if (!(await copyInviteLink(inviteAppId))) return
     setRoomLinkCopied(true)
     setTimeout(() => setRoomLinkCopied(false), 2000)
@@ -3047,14 +3077,20 @@ export default function RoomContent({
   }
   const mobileButton =
     "shrink-0 rounded-md border border-gray-700 bg-gray-800 px-2 text-xs text-gray-200"
-  const togglePanel = (panel: "more" | "invite") => {
+  const togglePanel = (
+    panel: "more" | "invite",
+    trigger: HTMLButtonElement
+  ) => {
+    panelTrigger.current = trigger
+    setAgentInviteOpen(false)
+    setRoomLinkCopied(false)
     setNicknameEditorOpen(false)
     setMobilePanel((current) => (current === panel ? null : panel))
   }
 
   return (
     <main
-      className="room-shell room-shell--live flex h-screen flex-col overflow-hidden bg-gray-900 text-white"
+      className="room-shell room-shell--live flex h-screen flex-col overflow-hidden bg-gray-900 text-white supports-[height:100dvh]:h-[100dvh]"
       data-room-app-focus={isStageAppFullscreen ? "true" : undefined}
     >
       {/* A stale reconnect can request fresh Human verification while the
@@ -3212,7 +3248,7 @@ export default function RoomContent({
         className={`room-header ${
           isStageAppFullscreen
             ? "hidden"
-            : compactMobileStageHeader
+            : !isMd
             ? "flex flex-none flex-col border-b border-gray-800 px-2 py-1"
             : "flex flex-none flex-col gap-2 border-b border-gray-800 px-4 py-3 lg:flex-row lg:items-center"
         }`}
@@ -3223,28 +3259,14 @@ export default function RoomContent({
         <div
           data-testid="room-header-identity"
           className={
-            compactMobileStageHeader
-              ? "flex h-9 min-w-0 gap-1"
-              : "flex min-w-0 items-center gap-2"
+            !isMd ? "flex h-9 min-w-0 gap-1" : "flex min-w-0 items-center gap-2"
           }
         >
-          <div
-            className={
-              compactMobileStageHeader
-                ? "contents"
-                : "flex min-w-0 flex-1 flex-col"
-            }
-          >
+          <div className={!isMd ? "contents" : "flex min-w-0 flex-1 flex-col"}>
             <div
-              className={
-                compactMobileStageHeader
-                  ? "contents"
-                  : "flex min-w-0 items-center gap-2"
-              }
+              className={!isMd ? "contents" : "flex min-w-0 items-center gap-2"}
             >
-              <div
-                className={compactMobileStageHeader ? "sr-only" : "contents"}
-              >
+              <div className={!isMd ? "sr-only" : "contents"}>
                 <h1 className="min-w-0 truncate text-lg font-medium lg:flex-none">
                   #{roomName}
                 </h1>
@@ -3260,12 +3282,12 @@ export default function RoomContent({
                     : openNicknameEditor()
                 }
                 className={
-                  compactMobileStageHeader
+                  !isMd
                     ? "flex min-w-0 max-w-[8.5rem] items-center gap-1 rounded-full border border-gray-700 bg-gray-800 px-2 text-xs"
                     : "min-w-[72px] max-w-[9rem] shrink truncate rounded border border-gray-700/70 bg-gray-800/70 px-1.5 py-0.5 text-[11px] text-gray-300 hover:bg-gray-700 hover:text-white md:min-w-0"
                 }
               >
-                {compactMobileStageHeader && (
+                {!isMd && (
                   <svg
                     aria-hidden="true"
                     viewBox="0 0 24 24"
@@ -3280,20 +3302,18 @@ export default function RoomContent({
                 <span className="truncate">{nickName}</span>
               </button>
             </div>
-            {!compactMobileStageHeader && nicknameEditor}
-            {/* Phone signal line. Below `md` this is the whole "who is here and
-                what is the Agent doing" projection, so the interaction pane can
-                own the viewport instead of a row of participant cards. It is
-                plain bounded text and never a control. */}
+            {isMd && nicknameEditor}
+            {/* Keep activity details available without widening the count. */}
             <p
               data-testid="room-mobile-signal"
+              title={mobileRoomSignal}
               className={
-                compactMobileStageHeader
+                !isMd
                   ? "mr-auto shrink-0 self-center text-[11px] text-emerald-200"
                   : "truncate text-xs text-gray-400 md:hidden"
               }
             >
-              {compactMobileStageHeader && participants.length ? (
+              {!isMd && participants.length ? (
                 <>
                   <span aria-hidden="true">● </span>
                   {participants.length}
@@ -3304,16 +3324,16 @@ export default function RoomContent({
               )}
             </p>
           </div>
-          {(showMobileChatMic || compactMobileStageHeader) && (
+          {!isMd && (
             <RoomMicControl
-              compact={compactMobileStageHeader}
+              compact={!isMd}
               micState={localMicState}
               enabled={connectionStatus === "connected"}
               onToggle={toggleMicrophone}
               testId="room-mic-control"
             />
           )}
-          {compactMobileStageHeader && (
+          {!isMd && (
             <button
               type="button"
               aria-expanded={mobilePanel === "invite"}
@@ -3322,7 +3342,10 @@ export default function RoomContent({
                   ? "shrink-0 rounded-md bg-emerald-400 px-2 text-xs font-semibold text-emerald-950"
                   : mobileButton
               }
-              onClick={() => togglePanel("invite")}
+              aria-controls={
+                mobilePanel === "invite" ? "mobile-room-panel" : undefined
+              }
+              onClick={(event) => togglePanel("invite", event.currentTarget)}
             >
               Invite
             </button>
@@ -3370,12 +3393,12 @@ export default function RoomContent({
               }
             }}
             className={
-              compactMobileStageHeader
+              !isMd
                 ? mobileButton
                 : "room-mobile-surface-switch shrink-0 rounded-md border border-gray-700 bg-gray-800 px-2.5 py-1 text-xs text-gray-300 hover:bg-gray-700 md:hidden"
             }
           >
-            {compactMobileStageHeader
+            {!isMd
               ? mobileSheetVisible
                 ? "Chat"
                 : "← Stage"
@@ -3385,14 +3408,17 @@ export default function RoomContent({
                 : "Room chat →"
               : "← People & Stage"}
           </button>
-          {compactMobileStageHeader ? (
+          {!isMd ? (
             <button
               type="button"
               data-testid="room-mobile-more-tools"
               aria-label="More tools"
               aria-expanded={mobilePanel === "more"}
               className={mobileButton}
-              onClick={() => togglePanel("more")}
+              aria-controls={
+                mobilePanel === "more" ? "mobile-room-panel" : undefined
+              }
+              onClick={(event) => togglePanel("more", event.currentTarget)}
             >
               •••
             </button>
@@ -3411,55 +3437,89 @@ export default function RoomContent({
             </button>
           )}
         </div>
-        {compactMobileStageHeader ? (
+        {!isMd ? (
           <>
             {nicknameEditor}
-            {mobilePanel === "invite" && inviteUrl && (
-              <div className="mt-1 flex max-h-[50dvh] flex-wrap items-center justify-center gap-2 overflow-y-auto rounded border border-gray-700 bg-gray-950 p-2">
-                {typeof navigator.share === "function" && (
-                  <button
-                    className={mobileButton + " h-9"}
-                    onClick={shareInvite}
-                  >
-                    Share
-                  </button>
-                )}
-                <button
-                  className={mobileButton + " h-9"}
-                  onClick={copyRoomLink}
+            {mobilePanel && (
+              <>
+                {/* Capture outside taps before they enter a cross-origin iframe. */}
+                <div
+                  aria-hidden="true"
+                  data-testid="mobile-room-backdrop"
+                  className="fixed inset-0 z-40"
+                />
+                <div
+                  ref={mobilePanelRef}
+                  tabIndex={-1}
+                  id="mobile-room-panel"
+                  role="region"
+                  aria-label={
+                    mobilePanel === "invite" ? "Invite" : "More tools"
+                  }
+                  className="absolute right-2 top-full z-50 mt-1 w-80 max-w-[calc(100vw-1rem)] rounded border border-gray-700 bg-gray-950 p-2 shadow-xl"
                 >
-                  {roomLinkCopied ? "Copied!" : "Copy Link"}
-                </button>
-                <div className="rounded bg-white p-1">
-                  <InviteQrCode value={inviteUrl} />
+                  {mobilePanel === "invite" && inviteUrl && (
+                    <div className="flex max-h-[65dvh] flex-wrap items-center justify-center gap-2 overflow-y-auto">
+                      {typeof navigator.share === "function" && (
+                        <button
+                          className={mobileButton + " h-9"}
+                          onClick={shareInvite}
+                        >
+                          Share
+                        </button>
+                      )}
+                      <button
+                        className={mobileButton + " h-9"}
+                        onClick={() => copyRoomLink()}
+                      >
+                        {roomLinkCopied ? "Copied!" : "Copy Link"}
+                      </button>
+                      <div className="rounded bg-white p-1">
+                        <InviteQrCode value={inviteUrl} />
+                      </div>
+                    </div>
+                  )}
+                  {mobilePanel === "more" && (
+                    <div
+                      data-testid="room-mobile-more-tools-panel"
+                      className="flex flex-col gap-2"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="min-w-0 flex-1 truncate font-mono text-sm"
+                          title={roomName}
+                        >
+                          #{roomName}
+                        </span>
+                        <button
+                          className={mobileButton + " h-8"}
+                          aria-label="Copy room link"
+                          onClick={() => copyRoomLink(true)}
+                        >
+                          {roomLinkCopied ? "Copied!" : "Copy"}
+                        </button>
+                      </div>
+                      <div className="room-header-toolbar grid grid-cols-2 gap-2">
+                        {liveTranscriptControl}
+                        <button
+                          className="room-header-leave rounded border px-2 text-xs"
+                          onClick={() => {
+                            leaveRoom()
+                            router.push("/")
+                          }}
+                        >
+                          Leave Room
+                        </button>
+                      </div>
+                      {hasAgentContext && (
+                        <div className="room-header-toolbar">
+                          {agentInviteControl}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
-              </div>
-            )}
-            {mobilePanel === "more" && (
-              <div
-                data-testid="room-mobile-more-tools-panel"
-                className="room-header-toolbar mt-1 flex flex-wrap items-center gap-1 rounded border border-gray-700 bg-gray-950 p-1"
-              >
-                <span className="w-full break-all px-1 text-sm">
-                  #{roomName}
-                </span>
-                <button className={mobileButton} onClick={copyRoomLink}>
-                  {roomLinkCopied ? "Copied!" : "Copy room link"}
-                </button>
-                {(participants.some((p) => p.kind === "agent") ||
-                  taskProjections.length > 0) &&
-                  agentInviteControl}
-                {liveTranscriptControl}
-                <button
-                  className="room-header-leave rounded border px-2 text-xs"
-                  onClick={() => {
-                    leaveRoom()
-                    router.push("/")
-                  }}
-                >
-                  Leave Room
-                </button>
-              </div>
+              </>
             )}
           </>
         ) : (
@@ -3469,18 +3529,15 @@ export default function RoomContent({
               mobileSheetVisible ? "flex" : "hidden md:flex"
             } flex-none flex-col gap-2 lg:ml-auto lg:flex-row lg:items-center lg:gap-2`}
           >
-            {/* #421: phone controls are secondary to people and Stage. They are
-              shown only while that people-first surface is open, and remain a
-              single mounted toolbar at every breakpoint. */}
             <div
               data-testid="room-header-toolbar"
-              className={`${
-                mobileSheetVisible ? "grid" : "hidden md:grid"
-              } room-header-toolbar grid-cols-2 gap-1 min-[520px]:grid-cols-4 lg:flex lg:items-center`}
+              className={`room-header-toolbar hidden gap-1 md:grid lg:flex lg:items-center ${
+                hasAgentContext ? "grid-cols-4" : "grid-cols-3"
+              }`}
             >
               <button
                 type="button"
-                onClick={copyRoomLink}
+                onClick={() => copyRoomLink()}
                 className="flex min-w-0 items-center justify-center gap-1 rounded-md border border-gray-700 bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700"
                 title="Copy room link"
               >
@@ -3502,12 +3559,12 @@ export default function RoomContent({
                   {roomLinkCopied ? "Copied!" : "Copy link"}
                 </span>
               </button>
-              {agentInviteControl}
+              {hasAgentContext && agentInviteControl}
               {liveTranscriptControl}
               {/* #402: voice is opt-in and Room-owned — the canonical mic
                 control lives in persistent Room chrome, never on a Stage
                 surface, so it survives Room Apps / screen share / Live View. */}
-              {showToolbarMic && (
+              {isMd && (
                 <RoomMicControl
                   micState={localMicState}
                   enabled={connectionStatus === "connected"}
@@ -3628,13 +3685,6 @@ export default function RoomContent({
               : "contents"
           }
         >
-          {mobileSheetVisible && !stageAppVisible && (
-            <div className="flex flex-none items-center border-b border-gray-800 bg-gray-950/80 px-3 py-1.5">
-              <span className="min-w-0 truncate text-[11px] uppercase tracking-wide text-gray-400">
-                People in this Room
-              </span>
-            </div>
-          )}
           {/* Room App focus mode is an ordinary Room layout state, not a
               viewport-fixed overlay: every surrounding surface below is already
               hidden and inert, so the Stage simply takes the whole Room content
@@ -3671,10 +3721,10 @@ export default function RoomContent({
               />
             </div>
             <div className="room-stage-inner relative flex w-full min-w-0 max-w-full flex-1 flex-col overflow-hidden">
-              {showPeopleStage && (
+              {showPeopleStage && (isMd || hasAgentContext) && (
                 <div className="room-stage-intro" aria-hidden="true">
-                  <span>01 / DEEP SPACE RELAY</span>
-                  <span>
+                  {hasAgentContext && <span>01 / DEEP SPACE RELAY</span>}
+                  <span className="col-start-2">
                     {String(participants.length).padStart(2, "0")} ONLINE
                   </span>
                 </div>
@@ -3733,9 +3783,7 @@ export default function RoomContent({
                   aria-label="Stage"
                   data-testid="stage-switcher"
                   className={`scrollbar-thin z-10 flex-none gap-1 overflow-x-auto border-b border-gray-800 bg-gray-950/80 ${
-                    compactMobileStageHeader
-                      ? "h-[38px] items-center px-1"
-                      : "p-2"
+                    !isMd ? "h-[38px] items-center px-1" : "p-2"
                   } ${isStageAppFullscreen ? "hidden" : "flex"}`}
                   hidden={isStageAppFullscreen}
                   aria-hidden={isStageAppFullscreen}
@@ -4519,6 +4567,7 @@ export default function RoomContent({
             )}
             <div data-testid="interaction-chat" className="min-h-0 flex-1">
               <TextChatCard
+                hasRoomTasks={taskProjections.length > 0}
                 key={activeInteraction}
                 room={roomName}
                 nickName={nickName}

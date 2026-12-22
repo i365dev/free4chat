@@ -186,6 +186,35 @@ describe("RoomContent — narrow-screen composition", () => {
     vi.restoreAllMocks()
   })
 
+  it.each([PHONE_WIDTH, DESKTOP_WIDTH])(
+    "gates the relay and invite on Agent or Task context at %i px",
+    (width) => {
+      window.innerWidth = width
+      for (const [participants, messages, visible] of [
+        [[localParticipant], [], false],
+        [[localParticipant, piParticipant], [], true],
+        [[localParticipant], [taskRequest], true],
+      ] as const) {
+        const view = renderRoom({ participants, messages })
+        expect(Boolean(screen.queryByText("01 / DEEP SPACE RELAY"))).toBe(
+          visible
+        )
+        if (width === PHONE_WIDTH) {
+          fireEvent.click(screen.getByTestId("room-mobile-more-tools"))
+          expect(screen.getByTestId("mobile-room-backdrop")).toHaveClass(
+            "fixed",
+            "inset-0",
+            "z-40"
+          )
+        }
+        expect(
+          Boolean(screen.queryByRole("button", { name: "Invite Agent" }))
+        ).toBe(visible)
+        view.unmount()
+      }
+    }
+  )
+
   it("opens people and the Stage first on a phone, with Room chat as an explicit choice", () => {
     // Narrow BEFORE mount so the responsive path is the one under test.
     window.innerWidth = PHONE_WIDTH
@@ -199,10 +228,12 @@ describe("RoomContent — narrow-screen composition", () => {
       "aria-expanded",
       "true"
     )
-    expect(screen.getByTestId("room-mobile-overflow")).toHaveTextContent(
-      "Room chat →"
+    expect(screen.getByTestId("room-mobile-overflow")).toHaveTextContent("Chat")
+    expect(within(sheet).queryByText("People in this Room")).toBeNull()
+    expect(within(sheet).getByText("01 / DEEP SPACE RELAY")).toBeVisible()
+    expect(screen.getByRole("main").className).toContain(
+      "supports-[height:100dvh]:h-[100dvh]"
     )
-    expect(within(sheet).getByText("People in this Room")).toBeInTheDocument()
     expect(within(sheet).getByTestId("room-stage")).toBeInTheDocument()
 
     // The interaction remains mounted, but it no longer wins the initial phone
@@ -223,7 +254,7 @@ describe("RoomContent — narrow-screen composition", () => {
     expect(screen.queryByTestId("room-mobile-sheet")).toBeNull()
     expect(classes(screen.getByTestId("room-stage"))).toContain("hidden")
     expect(screen.getByTestId("room-mobile-overflow")).toHaveTextContent(
-      "← People & Stage"
+      "← Stage"
     )
 
     fireEvent.click(screen.getByTestId("interaction-tab-task-task-live"))
@@ -249,18 +280,15 @@ describe("RoomContent — narrow-screen composition", () => {
     })
     const signal = screen.getByTestId("room-mobile-signal")
     expect(signal.tagName).toBe("P")
-    expect(signal.className).toContain("truncate")
-    expect(signal.className).toContain("md:hidden")
-    expect(signal.textContent).toBe(
-      "3 participants · Pi · Waiting for approval"
-    )
+    expect(signal).toHaveTextContent("3 online")
+    expect(signal.title).toBe("3 participants · Pi · Waiting for approval")
     roomScope.unmount()
 
     // Nothing is invented when no Agent reports any state at all.
     const idle = renderRoom({
       participants: [localParticipant, bobParticipant],
     })
-    expect(screen.getByTestId("room-mobile-signal").textContent).toBe(
+    expect(screen.getByTestId("room-mobile-signal").title).toBe(
       "2 participants"
     )
     idle.unmount()
@@ -282,7 +310,7 @@ describe("RoomContent — narrow-screen composition", () => {
       ],
     })
     fireEvent.click(screen.getByTestId("interaction-tab-task-task-live"))
-    expect(screen.getByTestId("room-mobile-signal").textContent).toBe(
+    expect(screen.getByTestId("room-mobile-signal").title).toBe(
       "2 participants · Codex · Running"
     )
     task.unmount()
@@ -294,14 +322,7 @@ describe("RoomContent — narrow-screen composition", () => {
     // panel whose single mount the sheet must reuse.
     renderRoom({ roomAppsEnabled: true })
 
-    // Every header control exists exactly once below `md` today; the sheet must
-    // not add a second copy of any of them.
-    expect(screen.getAllByRole("button", { name: "Copy link" })).toHaveLength(1)
-    expect(screen.getAllByTestId("room-mic-control")).toHaveLength(1)
-    const leaveBefore = screen.getAllByRole("button", { name: "Leave" }).length
-    // Both Leave controls are pre-existing responsive copies (the phone header
-    // row and the `lg`-only toolbar one) — not something this composition adds.
-    expect(leaveBefore).toBe(2)
+    const header = screen.getByTestId("room-header-identity")
     // The default sheet is a pure layout around the existing panel. Its exact
     // nodes are retained, so participant media, Room App iframes and
     // MessagePorts are never remounted.
@@ -309,6 +330,8 @@ describe("RoomContent — narrow-screen composition", () => {
     const gridBefore = screen.getByTestId("room-stage-participants")
     const launcherBefore = screen.getByTestId("stage-apps-launcher")
 
+    fireEvent.click(screen.getByTestId("room-mobile-overflow"))
+    fireEvent.click(screen.getByTestId("room-mobile-overflow"))
     const sheet = screen.getByTestId("room-mobile-sheet")
     expect(sheet).toBeInTheDocument()
     // The Stage panel moved INTO the sheet; it is the same single mount.
@@ -326,13 +349,8 @@ describe("RoomContent — narrow-screen composition", () => {
       launcherBefore
     )
 
-    // Nothing was duplicated to make the sheet work.
-    expect(screen.getAllByRole("button", { name: "Copy link" })).toHaveLength(1)
+    expect(screen.getByTestId("room-header-identity")).toBe(header)
     expect(screen.getAllByTestId("room-mic-control")).toHaveLength(1)
-    expect(screen.getAllByRole("button", { name: "Leave" })).toHaveLength(
-      leaveBefore
-    )
-
     // Having the sheet open means the panel is shown, never both classes.
     const stage = screen.getByTestId("room-stage")
     expect(classes(stage)).toContain("flex")
@@ -343,41 +361,34 @@ describe("RoomContent — narrow-screen composition", () => {
     window.innerWidth = PHONE_WIDTH
     renderRoom()
 
-    const toolbar = screen.getByTestId("room-header-toolbar")
-    const mobileLeave = screen
-      .getAllByRole("button", { name: "Leave" })
-      .find((button) => classes(button).includes("room-header-leave"))!
-
-    // The default people-first surface reveals the one existing control row.
-    expect(classes(toolbar)).toContain("grid")
-    expect(classes(toolbar)).not.toContain("hidden")
-    expect(classes(toolbar)).toContain("grid-cols-2")
-    expect(classes(toolbar)).toContain("min-[520px]:grid-cols-4")
-    expect(classes(mobileLeave)).toContain("inline-flex")
-    expect(classes(mobileLeave)).not.toContain("hidden")
-    expect(screen.getAllByRole("button", { name: "Copy link" })).toHaveLength(1)
-    expect(
-      screen.getByRole("button", { name: "Invite Agent" })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Live Transcript" })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Enable microphone" })
-    ).toBeInTheDocument()
-    expect(screen.getAllByRole("button", { name: "Leave" })).toHaveLength(2)
-    expect(screen.queryByRole("button", { name: "Room chat" })).toBeNull()
-    expect(screen.queryByTestId("room-mobile-sheet-close")).toBeNull()
+    const more = screen.getByTestId("room-mobile-more-tools")
+    const sheet = screen.getByTestId("room-mobile-sheet")
     const surfaceSwitch = screen.getByTestId("room-mobile-overflow")
-    expect(surfaceSwitch).toHaveTextContent("Room chat →")
     expect(surfaceSwitch).toHaveAccessibleName("Open Room chat")
-    expect(surfaceSwitch).toHaveAttribute("title", "Open Room chat")
-
-    // The header surface switch owns navigation out of the people sheet.
-    fireEvent.click(screen.getByTestId("room-mobile-overflow"))
-    expect(classes(toolbar)).toContain("hidden")
-    expect(classes(toolbar)).toContain("md:grid")
-    expect(classes(mobileLeave)).toContain("hidden")
+    for (const surface of ["Chat", "← Stage"]) {
+      expect(surfaceSwitch).toHaveTextContent(surface)
+      fireEvent.click(more)
+      const panel = screen.getByRole("region", { name: "More tools" })
+      expect(panel).toHaveClass("absolute", "top-full")
+      for (const name of [
+        "Copy room link",
+        "Live Transcript",
+        "Leave Room",
+        "Invite Agent",
+      ])
+        expect(within(panel).getByRole("button", { name })).toBeVisible()
+      fireEvent.keyDown(window, { key: "Escape" })
+      expect(more).toHaveFocus()
+      expect(panel).not.toBeInTheDocument()
+      const invite = screen.getByRole("button", { name: "Invite" })
+      fireEvent.click(invite)
+      expect(invite).toHaveAttribute("aria-expanded", "true")
+      fireEvent.pointerDown(document.body)
+      expect(invite).toHaveAttribute("aria-expanded", "false")
+      expect(sheet).toContainElement(screen.getByTestId("room-stage"))
+      fireEvent.click(surfaceSwitch)
+    }
+    expect(screen.getByTestId("room-mobile-sheet")).toBe(sheet)
   })
 
   it("closes the sheet with Escape and the header surface switch", () => {
@@ -622,6 +633,13 @@ describe("RoomContent — narrow-screen composition", () => {
       app: "test-app-1",
     })
     expect(await screen.findByText("Copied!")).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId("room-mobile-more-tools"))
+    fireEvent.click(screen.getByRole("button", { name: "Copy room link" }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2))
+    expect(writeText).toHaveBeenLastCalledWith(
+      `${window.location.origin}/room?id=test-room`
+    )
+    expect(screen.getByTestId("room-app-iframe")).toBe(iframe)
   })
 
   it("collapses secondary tools and hides the people label while a Room App owns the phone Stage", () => {
@@ -663,7 +681,7 @@ describe("RoomContent — narrow-screen composition", () => {
     expect(screen.getAllByTestId("room-mic-control")).toHaveLength(1)
     const control = screen.getByTestId("room-mic-control")
     expect(control).toBeVisible()
-    expect(control).toHaveTextContent("Enable mic")
+    expect(control).toHaveAccessibleName("Enable microphone")
     fireEvent.click(control)
     expect(baseHookReturn.toggleMicrophone).toHaveBeenCalledTimes(1)
   })

@@ -40,7 +40,7 @@ function renderCard(
     />
   )
   const composer = screen.getByLabelText(
-    "Message the room or @ an Agent"
+    /^Message the room/
   ) as HTMLTextAreaElement
   return { view, onSendText, onSendFile, onSendAction, composer }
 }
@@ -437,3 +437,18 @@ describe("secondary action menu", () => {
     expect(onSendFile).not.toHaveBeenCalled()
   })
 })
+
+it.each([
+  [false, "Message the room…"],
+  [true, "Message the room or @ an Agent…"],
+] as const)(
+  "matches the accessible composer hint to projected tasks (%s)",
+  (hasRoomTasks, label) => {
+    const { composer } = renderCard({ participants: [], hasRoomTasks })
+    expect(composer).toHaveAccessibleName(label)
+    expect(composer).toHaveAttribute("placeholder", label)
+    expect(composer.closest(".room-chat-composer")?.className).toContain(
+      "env(safe-area-inset-bottom"
+    )
+  }
+)

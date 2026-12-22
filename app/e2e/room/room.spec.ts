@@ -103,7 +103,7 @@ test("two browsers exchange a text message through the real local DO", async ({
   })
 
   // Alice sends one text message.
-  await pageA.getByPlaceholder("Message the room or @ an Agent…").fill(MESSAGE)
+  await pageA.getByPlaceholder("Message the room…").fill(MESSAGE)
   await pageA.keyboard.press("Enter")
 
   // Bob renders Alice's message — it crossed the real WS/DO path.
@@ -122,9 +122,7 @@ test("two browsers exchange a text message through the real local DO", async ({
   await reconnectedFrame
   expect(controlConnections).toBeGreaterThan(1)
   const recoveredMessage = "hello after control reconnect"
-  await pageA
-    .getByPlaceholder("Message the room or @ an Agent…")
-    .fill(recoveredMessage)
+  await pageA.getByPlaceholder("Message the room…").fill(recoveredMessage)
   await pageA.keyboard.press("Enter")
   await expect(pageB.getByText(recoveredMessage).first()).toBeVisible({
     timeout: 15_000,

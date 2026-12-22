@@ -101,6 +101,14 @@ function installMockTurnstile() {
   }
 }
 
+const inviteAgent = {
+  peerId: "agent-1",
+  name: "Agent",
+  kind: "agent" as const,
+  room: "test-room",
+  muteState: false,
+}
+
 const baseHookReturn = {
   participants: [] as unknown[],
   messages: [] as unknown[],
@@ -1161,7 +1169,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
     expect(screen.queryByText("U output")).not.toBeInTheDocument()
 
     const composer = screen.getByLabelText(
-      "Message the room or @ an Agent"
+      "Message the room or @ an Agent…"
     ) as HTMLTextAreaElement
     const setter = Object.getOwnPropertyDescriptor(
       HTMLTextAreaElement.prototype,
@@ -1177,7 +1185,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
     expect(
       (
         screen.getByLabelText(
-          "Message the room or @ an Agent"
+          "Message the room or @ an Agent…"
         ) as HTMLTextAreaElement
       ).value
     ).toBe("")
@@ -2319,7 +2327,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
           "Recent instructions may not have reached the Agent"
         )
         const composer = screen.getByRole("textbox", {
-          name: "Message the room or @ an Agent",
+          name: "Message the room or @ an Agent…",
         })
         expect(composer).toBeEnabled()
         fireEvent.change(composer, {
@@ -2480,7 +2488,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       screen.queryByTestId("task-interrupt-and-send")
     ).not.toBeInTheDocument()
 
-    const textarea = screen.getByLabelText("Message the room or @ an Agent")
+    const textarea = screen.getByLabelText("Message the room or @ an Agent…")
     fireEvent.change(textarea, { target: { value: "Try the other approach" } })
     fireEvent.click(screen.getByTestId("task-interrupt-and-send"))
 
@@ -2615,7 +2623,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       "No participating Agent is currently available."
     )
     expect(
-      screen.getByLabelText("Message the room or @ an Agent")
+      screen.getByLabelText("Message the room or @ an Agent…")
     ).toBeDisabled()
     expect(screen.getByLabelText("Send message")).toBeDisabled()
     expect(sendTextMessage).not.toHaveBeenCalled()
@@ -2649,10 +2657,10 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       "@ a connected Agent to continue this Task"
     )
     expect(
-      screen.getByLabelText("Message the room or @ an Agent")
+      screen.getByLabelText("Message the room or @ an Agent…")
     ).toBeEnabled()
 
-    const composer = screen.getByLabelText("Message the room or @ an Agent")
+    const composer = screen.getByLabelText("Message the room or @ an Agent…")
     fireEvent.change(composer, { target: { value: "@Open" } })
     fireEvent.keyDown(composer, { key: "Enter" })
     fireEvent.change(composer, {
@@ -2722,7 +2730,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
     expect(screen.queryByLabelText("Task unavailable")).toBeNull()
     expect(screen.queryByTestId("task-unavailable")).toBeNull()
     expect(
-      screen.getByLabelText("Message the room or @ an Agent")
+      screen.getByLabelText("Message the room or @ an Agent…")
     ).toBeEnabled()
   })
 
@@ -2795,6 +2803,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
     vi.mocked(trackAnalyticsEvent).mockClear()
     mockUseSfuChatRoom.mockReturnValue({
       ...baseHookReturn,
+      participants: [inviteAgent],
       connectionStatus: "connected",
     })
 
@@ -2835,6 +2844,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
     vi.mocked(trackAnalyticsEvent).mockClear()
     mockUseSfuChatRoom.mockReturnValue({
       ...baseHookReturn,
+      participants: [inviteAgent],
       connectionStatus: "connected",
     })
 
@@ -2929,7 +2939,8 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
     // The toolbar exposes exactly the primary controls, and Live Transcript
     // appears once as a feature button — never as a status strip.
     expect(screen.getByRole("button", { name: "Copy link" })).toBeTruthy()
-    expect(screen.getByRole("button", { name: "Invite Agent" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Invite Agent" })).toBeNull()
+    expect(screen.queryByText("01 / DEEP SPACE RELAY")).toBeNull()
     expect(
       screen.getAllByRole("button", { name: "Leave" }).length
     ).toBeGreaterThan(0)
@@ -4539,7 +4550,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
         "true"
       )
       expect(
-        screen.getByPlaceholderText("Message the room or @ an Agent…")
+        screen.getByPlaceholderText("Message the room…")
       ).toBeInTheDocument()
 
       // One launch means one iframe and one MessagePort.
@@ -4728,9 +4739,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       const chatPanel = screen
         .getByTestId("interaction-chat")
         .closest(".room-chat-panel")
-      const composer = screen.getByPlaceholderText(
-        "Message the room or @ an Agent…"
-      )
+      const composer = screen.getByPlaceholderText("Message the room…")
       const stage = screen.getByTestId("room-stage")
       const roomShell = screen.getByRole("main")
       const roomHeader = screen
@@ -4958,9 +4967,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       expect(
         screen.getByTestId("interaction-chat").closest(".room-chat-panel")
       ).toBeVisible()
-      expect(
-        screen.getByPlaceholderText("Message the room or @ an Agent…")
-      ).toBeVisible()
+      expect(screen.getByPlaceholderText("Message the room…")).toBeVisible()
       expect(slotIframe("test-app-1")).toBe(iframe)
       expect(channels).toHaveLength(1)
       expect(channels[0].port1.close).not.toHaveBeenCalled()
@@ -5031,9 +5038,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       expect(
         screen.getByTestId("interaction-chat").closest(".room-chat-panel")
       ).not.toBeVisible()
-      expect(
-        screen.getByPlaceholderText("Message the room or @ an Agent…")
-      ).not.toBeVisible()
+      expect(screen.getByPlaceholderText("Message the room…")).not.toBeVisible()
       expect(slotIframe("test-app-1")).toBe(iframe)
       expect(channels[0].port1).toBe(port)
       expect(port.close).not.toHaveBeenCalled()
@@ -6141,7 +6146,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
         const taskSurfaceSwitch = screen.getByTestId("room-mobile-overflow")
         fireEvent.click(taskSurfaceSwitch)
         expect(screen.getByTestId("room-mobile-sheet")).toBeInTheDocument()
-        expect(taskSurfaceSwitch).toHaveTextContent("Task chat →")
+        expect(taskSurfaceSwitch).toHaveTextContent("Chat")
         expect(taskSurfaceSwitch).toHaveAccessibleName("Open Task chat")
         fireEvent.click(taskSurfaceSwitch)
         expect(screen.queryByTestId("room-mobile-sheet")).toBeNull()
@@ -7260,6 +7265,12 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       // window cannot interfere with the clipboard interaction.
       const writeText = vi.fn().mockResolvedValue(undefined)
       Object.assign(navigator, { clipboard: { writeText } })
+      mockUseSfuChatRoom.mockReturnValue({
+        ...baseHookReturn,
+        connectionStatus: "connected",
+        analyticsRoomId: ROOM_ID,
+        participants: [localParticipant, inviteAgent],
+      })
       const inviteView = render(
         <RoomContent roomName="test-room" nickName="Alice" roomType="audio" />
       )
@@ -7529,7 +7540,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
     expect(screen.getByTestId("room-app-iframe")).toBe(iframe)
   })
 
-  it("uses the intentional two-row mobile header layout with a truncating Room id", () => {
+  it("keeps the desktop header identity separate from human-only controls", () => {
     mockUseSfuChatRoom.mockReturnValue({
       ...baseHookReturn,
       connectionStatus: "connected",
@@ -7557,10 +7568,11 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
     expect(identity.getByText("#test-room")).toBeTruthy()
     expect(identity.getByRole("button", { name: "Leave" })).toBeTruthy()
 
-    // Row 2: exactly the three feature actions. No plumbing labels.
+    // Human-only rooms reserve no column for an Agent invitation.
     const features = within(screen.getByTestId("room-header-features"))
     expect(features.getByRole("button", { name: "Copy link" })).toBeTruthy()
-    expect(features.getByRole("button", { name: "Invite Agent" })).toBeTruthy()
+    expect(features.queryByRole("button", { name: "Invite Agent" })).toBeNull()
+    expect(screen.getByTestId("room-header-toolbar")).toHaveClass("grid-cols-3")
     expect(
       features.getByRole("button", { name: "Live Transcript" })
     ).toBeTruthy()

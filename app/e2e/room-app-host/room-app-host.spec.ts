@@ -596,132 +596,63 @@ test("joining warp fills desktop and phone viewports", async ({
   }
 })
 
-test("320px phone toolbar controls fit in a two-row grid", async ({
-  page,
-}, testInfo) => {
-  test.skip(testInfo.project.name !== "webkit-phone-narrow")
-  await installMediaShim(page)
-  await openLocalRoom(
-    page,
-    `toolbar-narrow-${Date.now().toString(36)}`,
-    "Alice"
-  )
-  await enterLocalRoom(page, "Alice")
-
-  const toolbar = page.getByTestId("room-header-toolbar")
-  await expect(toolbar).toBeVisible()
+async function expectPhoneHeader(page: Page) {
+  const row = page.getByTestId("room-header-identity")
+  await expect(row.getByRole("button")).toHaveCount(5)
+  await expect(row.getByTestId("room-mobile-signal")).toContainText("1 online")
   for (const name of [
-    "Copy link",
-    "Invite Agent",
-    "Live Transcript",
+    "Edit nickname",
     "Enable microphone",
+    "Invite",
+    "More tools",
   ]) {
-    await expect(page.getByRole("button", { name })).toBeVisible()
+    await expect(row.getByRole("button", { name, exact: true })).toBeVisible()
   }
-  await expect(page.getByRole("button", { name: "Leave" })).toBeVisible()
-  const geometry = await toolbar.evaluate((element) => {
-    const buttons = Array.from(element.children).map((child) => {
-      const { x, y, width, height } = child.getBoundingClientRect()
-      return { x, y, width, height }
-    })
-    return {
-      columns: getComputedStyle(element)
-        .gridTemplateColumns.split(" ")
-        .filter(Boolean).length,
-      buttons,
-      viewportWidth: window.innerWidth,
-      documentWidth: document.documentElement.scrollWidth,
-    }
-  })
-  expect(geometry.columns).toBe(2)
-  expect(geometry.documentWidth).toBeLessThanOrEqual(geometry.viewportWidth)
-  expect(new Set(geometry.buttons.map(({ y }) => Math.round(y))).size).toBe(2)
-  for (let index = 0; index < geometry.buttons.length; index += 1) {
-    for (
-      let otherIndex = index + 1;
-      otherIndex < geometry.buttons.length;
-      otherIndex += 1
-    ) {
-      const first = geometry.buttons[index]
-      const second = geometry.buttons[otherIndex]
-      const overlaps =
-        first.x < second.x + second.width &&
-        first.x + first.width > second.x &&
-        first.y < second.y + second.height &&
-        first.y + first.height > second.y
-      expect(overlaps).toBe(false)
-    }
-  }
-  await page.screenshot({
-    path: testInfo.outputPath("room-layout-320x844.png"),
-  })
-  for (const [buttonName, dialogName] of [
-    ["Invite Agent", "Invite an Agent"],
-    ["Live Transcript", "Live Transcript"],
-  ]) {
-    await page.getByRole("button", { name: buttonName }).click()
-    const dialog = page.getByRole("dialog", { name: dialogName })
-    await expect(dialog).toBeVisible()
-    const bounds = await dialog.boundingBox()
-    expect(bounds).not.toBeNull()
-    expect(bounds!.x).toBeGreaterThanOrEqual(0)
-    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(320)
-    await page.keyboard.press("Escape")
-    await expect(dialog).toHaveCount(0)
-    if (buttonName === "Invite Agent") {
-      await page.getByTestId("room-mobile-overflow").click()
-      await expect(page.getByTestId("room-mobile-sheet")).toBeVisible()
-    }
-  }
-})
-
-test("520px phone toolbar controls fit with full labels on one row", async ({
-  page,
-}, testInfo) => {
-  test.skip(testInfo.project.name !== "webkit-phone-roomy")
-  await installMediaShim(page)
-  await openLocalRoom(page, `toolbar-roomy-${Date.now().toString(36)}`, "Alice")
-  await enterLocalRoom(page, "Alice")
-
-  const toolbar = page.getByTestId("room-header-toolbar")
-  await expect(toolbar).toBeVisible()
-  for (const name of [
-    "Copy link",
-    "Invite Agent",
-    "Live Transcript",
-    "Enable microphone",
-  ]) {
-    await expect(page.getByRole("button", { name })).toBeVisible()
-  }
-  const geometry = await toolbar.evaluate((element) => {
-    const controls = Array.from(element.children).flatMap((child) =>
-      Array.from(child.querySelectorAll("button"))
+  const geometry = await row.evaluate((element) => {
+    const bounds = element.getBoundingClientRect()
+    const buttons = [...element.querySelectorAll("button")].map((button) =>
+      button.getBoundingClientRect()
     )
     return {
-      columns: getComputedStyle(element)
-        .gridTemplateColumns.split(" ")
-        .filter(Boolean).length,
-      rows: new Set(
-        controls.map((button) => Math.round(button.getBoundingClientRect().y))
-      ).size,
-      buttons: controls.map((button) => ({
-        width: button.clientWidth,
-        contentWidth: button.scrollWidth,
-      })),
-      viewportWidth: window.innerWidth,
-      documentWidth: document.documentElement.scrollWidth,
+      fits: buttons.every(
+        (r, i) =>
+          r.left >= (buttons[i - 1]?.right ?? bounds.left) &&
+          r.right <= bounds.right &&
+          r.width > 0
+      ),
+      rows: new Set(buttons.map((r) => r.top)).size,
     }
   })
-  expect(geometry.columns).toBe(4)
-  expect(geometry.rows).toBe(1)
-  expect(geometry.documentWidth).toBeLessThanOrEqual(geometry.viewportWidth)
-  for (const button of geometry.buttons) {
-    expect(button.contentWidth).toBeLessThanOrEqual(button.width)
-  }
-  await page.screenshot({
-    path: testInfo.outputPath("room-layout-520x844.png"),
+  expect(geometry).toEqual({ fits: true, rows: 1 })
+  await expectNoPageOverflow(page, "phone header")
+}
+
+for (const [width, profile] of [
+  [320, "webkit-phone-narrow"],
+  [520, "webkit-phone-roomy"],
+] as const) {
+  test(`${width}px phone toolbar controls fit on one row`, async ({
+    page,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== profile)
+    await installMediaShim(page)
+    await openLocalRoom(
+      page,
+      `toolbar-${width}-${Date.now().toString(36)}`,
+      "Alice"
+    )
+    await enterLocalRoom(page, "Alice")
+    await expectPhoneHeader(page)
+    await page.getByTestId("room-mobile-more-tools").click()
+    await page.getByRole("button", { name: "Live Transcript" }).click()
+    const dialog = page.getByRole("dialog", { name: "Live Transcript" })
+    await expect(dialog).toBeVisible()
+    await expectInsideViewport(page, dialog, "Transcript")
+    await page.keyboard.press("Escape")
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByTestId("room-mobile-sheet")).toBeVisible()
   })
-})
+}
 
 test("Room App host contract survives open, fullscreen, exit, hide and reopen", async ({
   page,
@@ -782,24 +713,35 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
         (element) => getComputedStyle(element).borderWidth
       )
     ).toBe("0px")
+    await expect(page.getByText("01 / DEEP SPACE RELAY")).toHaveCount(0)
+    await expect(
+      page.getByRole("button", { name: "Invite Agent" })
+    ).toHaveCount(0)
     const stageIntro = page.locator(".room-stage-intro")
     const stageGrid = page.getByTestId("room-stage-participants")
-    await expect(stageIntro.locator("strong")).toHaveCount(0)
-    expect((await stageIntro.boundingBox())?.height).toBeLessThanOrEqual(40)
-    expect(
-      await stageGrid.evaluate(
-        (grid) => getComputedStyle(grid, "::after").content
-      )
-    ).toBe("none")
-    const stageSpacing = await stageIntro.evaluate((intro) => {
-      const introBox = intro.getBoundingClientRect()
-      const gridBox = intro
-        .closest(".room-stage-inner")!
-        .querySelector("[data-testid='room-stage-participants']")!
-        .getBoundingClientRect()
-      return { introBottom: introBox.bottom, gridTop: gridBox.top }
-    })
-    expect(stageSpacing.introBottom).toBeLessThanOrEqual(stageSpacing.gridTop)
+    if (isTwoPaneRoom(page)) {
+      await expect(page.getByTestId("room-header-toolbar")).toBeVisible()
+      await expect(page.getByTestId("room-mobile-more-tools")).toHaveCount(0)
+      await expect(stageIntro.locator("strong")).toHaveCount(0)
+      expect((await stageIntro.boundingBox())?.height).toBeLessThanOrEqual(40)
+      expect(
+        await stageGrid.evaluate(
+          (grid) => getComputedStyle(grid, "::after").content
+        )
+      ).toBe("none")
+      const stageSpacing = await stageIntro.evaluate((intro) => {
+        const introBox = intro.getBoundingClientRect()
+        const gridBox = intro
+          .closest(".room-stage-inner")!
+          .querySelector("[data-testid='room-stage-participants']")!
+          .getBoundingClientRect()
+        return { introBottom: introBox.bottom, gridTop: gridBox.top }
+      })
+      expect(stageSpacing.introBottom).toBeLessThanOrEqual(stageSpacing.gridTop)
+    } else {
+      await expect(stageIntro).toHaveCount(0)
+      await expect(page.getByText("People in this Room")).toHaveCount(0)
+    }
     const selfActions = selfCard.locator(".participant-card__self-action")
     await expect(selfActions.first()).toBeVisible()
     for (const action of await selfActions.all()) {
@@ -907,59 +849,23 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
     await expectNoPageOverflow(page, "joined Room")
   })
 
-  await test.step("390px phone toolbar stays on one row", async () => {
-    if (profile !== "webkit-phone") return
-
-    const toolbar = page.getByTestId("room-header-toolbar")
-    await expect(toolbar).toBeVisible()
-    expect(page.viewportSize()?.width).toBe(390)
-    const nickname = page.getByTestId("room-nickname-edit")
-    expect((await nickname.boundingBox())!.width).toBeGreaterThanOrEqual(72)
-    await nickname.click({ trial: true })
-    const roomierColumns = await toolbar.evaluate(
-      (element) =>
-        getComputedStyle(element).gridTemplateColumns.split(" ").filter(Boolean)
-          .length
-    )
-    expect(roomierColumns).toBe(2)
-    for (const name of [
-      "Copy link",
-      "Invite Agent",
-      "Live Transcript",
-      "Enable microphone",
-    ]) {
-      await expect(page.getByRole("button", { name })).toBeVisible()
-    }
-    await page.screenshot({
-      path: testInfo.outputPath("room-layout-390x844.png"),
-    })
-  })
-
-  await test.step("phone feature popovers stay above the People sheet", async () => {
+  await test.step("phone lobby and chat share a single header row", async () => {
     if (isTwoPaneRoom(page)) return
-
-    for (const [trigger, dialogName] of [
-      ["Invite Agent", "Invite an Agent"],
-      ["Live Transcript", "Live Transcript"],
-    ]) {
-      await page.getByRole("button", { name: trigger }).click()
-      const dialog = page.getByRole("dialog", { name: dialogName })
-      await expect(dialog).toBeVisible()
-      const geometry = await dialog.evaluate((element) => {
-        const box = element.getBoundingClientRect()
-        const front = document.elementFromPoint(box.left + 20, box.top + 20)
-        return {
-          top: box.top,
-          bottom: box.bottom,
-          viewportHeight: window.innerHeight,
-          uncovered: element.contains(front),
-        }
-      })
-      expect(geometry.top).toBeGreaterThanOrEqual(0)
-      expect(geometry.bottom).toBeLessThanOrEqual(geometry.viewportHeight + 1)
-      expect(geometry.uncovered).toBe(true)
-      await page.getByRole("button", { name: trigger }).click()
-    }
+    await expectPhoneHeader(page)
+    const switcher = page.getByTestId("stage-switcher")
+    await expect(launcherEntry(page)).toBeVisible()
+    await expect(
+      switcher.getByRole("button", { name: /Fullscreen|Close/ })
+    ).toHaveCount(0)
+    const toggle = page.getByTestId("room-mobile-overflow")
+    await toggle.click()
+    await expectPhoneHeader(page)
+    const input = page.getByRole("textbox", { name: "Message the room…" })
+    await input.fill("Hello")
+    await expectInsideViewport(page, input, "Chat input")
+    await expect(input).toHaveValue("Hello")
+    await toggle.click()
+    expect(await stageIdentityStatus(page)).toBe("people-first")
   })
 
   await test.step("open the fixture Room App through the real host boundary", async () => {
@@ -1032,6 +938,7 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
     await expect(page.getByTestId("room-nickname-input")).toHaveValue("Ilyyven")
     await page.getByTestId("room-nickname-editor").getByText("Cancel").click()
     await expect(page.getByTestId("stage-voice-bar")).toHaveCount(0)
+    await expectPhoneHeader(page)
     const more = page.getByTestId("room-mobile-more-tools")
     await more.click()
     const panel = page.getByTestId("room-mobile-more-tools-panel")
@@ -1045,14 +952,32 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
     await expect(
       page.getByRole("button", { name: "Invite Agent" })
     ).toHaveCount(0)
-    await more.click()
+    expect(await appIframe(page).boundingBox()).toEqual(box)
+    expect(await iframeIdentityStatus(page)).toBe("before-fullscreen")
+    await expectNoPageOverflow(page, "More")
+    await page.keyboard.press("Escape")
+    await expect(panel).toHaveCount(0)
+    await expect(more).toBeFocused()
     const invite = page.getByRole("button", { name: "Invite", exact: true })
     await invite.click()
     await expect(page.getByTestId("room-app-invite-qr-svg")).toBeVisible()
     await expect(
       page.getByRole("button", { name: "Copy Link", exact: true })
     ).toBeVisible()
-    await invite.click()
+    expect(await appIframe(page).boundingBox()).toEqual(box)
+    expect(await iframeIdentityStatus(page)).toBe("before-fullscreen")
+    await expectNoPageOverflow(page, "Invite")
+    const backdrop = page.getByTestId("mobile-room-backdrop")
+    expect(await backdrop.boundingBox()).toEqual({
+      x: 0,
+      y: 0,
+      ...page.viewportSize()!,
+    })
+    await page.mouse.click(10, page.viewportSize()!.height - 1)
+    await expect(backdrop).toHaveCount(0)
+    expect(await appIframe(page).boundingBox()).toEqual(box)
+    expect(await iframeIdentityStatus(page)).toBe("before-fullscreen")
+    await expect(invite).toHaveAttribute("aria-expanded", "false")
     await launcherEntry(page).click()
     await launcherAppButton(page).click()
     expect(await iframeIdentityStatus(page)).toBe("before-fullscreen")

@@ -68,10 +68,12 @@ describe("Agent advertised capabilities (#234)", () => {
       <UserCard {...base({ peerId: "local-peer" })} capabilities={[]} />
     )
     expect(selfView.queryByText("Capabilities")).toBeNull()
+    expect(selfView.queryByText("Human")).toBeNull()
     selfView.unmount()
 
     const remote = render(<UserCard {...base()} capabilities={[]} />)
     expect(remote.queryByText("Capabilities")).toBeNull()
+    expect(remote.queryByText("Human")).toBeNull()
     remote.unmount()
   })
 
@@ -82,6 +84,7 @@ describe("Agent advertised capabilities (#234)", () => {
         capabilities={["code.edit"]}
       />
     )
+    expect(agent.getByText("🤖 Agent")).toBeVisible()
     expect(agent.queryByText("Request work")).toBeNull()
     agent.unmount()
 

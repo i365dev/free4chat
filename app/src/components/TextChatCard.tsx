@@ -133,6 +133,7 @@ interface TextChatCardProps {
   /** #309: when set, this composer sends ordinary text into one existing
    * canonical task and targets its primary Agent only. */
   taskRequestId?: string
+  hasRoomTasks?: boolean
   /** Current presentation availability for the active Task. */
   taskAvailable?: boolean
   /** The original Task executor left, but a connected Agent can be explicitly
@@ -1485,6 +1486,7 @@ const TextChatCard = memo(function TextChatCard({
   nickName,
   messages,
   attachments = EMPTY_ATTACHMENTS,
+  hasRoomTasks,
   participants,
   pendingFiles = EMPTY_PENDING_FILES,
   onSendText,
@@ -1767,6 +1769,10 @@ const TextChatCard = memo(function TextChatCard({
     (participant) =>
       participant.kind === "agent" && participant.peerId !== LOCAL_PEER_ID
   )
+  const composerLabel =
+    connectedAgents.length || taskScoped || hasRoomTasks
+      ? "Message the room or @ an Agent…"
+      : "Message the room…"
   const caretPosition = textRef.current?.selectionStart ?? message.length
   const mentionMatch = message
     .slice(0, caretPosition)
@@ -1885,7 +1891,7 @@ const TextChatCard = memo(function TextChatCard({
             The original Agent left. @ a connected Agent to continue this Task.
           </p>
         )}
-        <div className="room-chat-composer relative flex flex-none flex-col border-t border-gray-700 p-3">
+        <div className="room-chat-composer relative flex flex-none flex-col border-t border-gray-700 p-3 max-md:pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
           {draftAttachment && (
             <div
               data-testid="composer-attachment"
@@ -2092,8 +2098,8 @@ const TextChatCard = memo(function TextChatCard({
               onCompositionEnd={() => {
                 isComposingRef.current = false
               }}
-              placeholder="Message the room or @ an Agent…"
-              aria-label="Message the room or @ an Agent"
+              placeholder={composerLabel}
+              aria-label={composerLabel}
             />
             <button
               type="button"
