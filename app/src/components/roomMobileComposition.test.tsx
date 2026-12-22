@@ -186,6 +186,35 @@ describe("RoomContent — narrow-screen composition", () => {
     vi.restoreAllMocks()
   })
 
+  it.each([PHONE_WIDTH, DESKTOP_WIDTH])(
+    "gates the relay and invite on Agent or Task context at %i px",
+    (width) => {
+      window.innerWidth = width
+      for (const [participants, messages, visible] of [
+        [[localParticipant], [], false],
+        [[localParticipant, piParticipant], [], true],
+        [[localParticipant], [taskRequest], true],
+      ] as const) {
+        const view = renderRoom({ participants, messages })
+        expect(Boolean(screen.queryByText("01 / DEEP SPACE RELAY"))).toBe(
+          visible
+        )
+        if (width === PHONE_WIDTH) {
+          fireEvent.click(screen.getByTestId("room-mobile-more-tools"))
+          expect(screen.getByTestId("mobile-room-backdrop")).toHaveClass(
+            "fixed",
+            "inset-0",
+            "z-40"
+          )
+        }
+        expect(
+          Boolean(screen.queryByRole("button", { name: "Invite Agent" }))
+        ).toBe(visible)
+        view.unmount()
+      }
+    }
+  )
+
   it("opens people and the Stage first on a phone, with Room chat as an explicit choice", () => {
     // Narrow BEFORE mount so the responsive path is the one under test.
     window.innerWidth = PHONE_WIDTH
@@ -201,7 +230,7 @@ describe("RoomContent — narrow-screen composition", () => {
     )
     expect(screen.getByTestId("room-mobile-overflow")).toHaveTextContent("Chat")
     expect(within(sheet).queryByText("People in this Room")).toBeNull()
-    expect(within(sheet).queryByText("01 / DEEP SPACE RELAY")).toBeNull()
+    expect(within(sheet).getByText("01 / DEEP SPACE RELAY")).toBeVisible()
     expect(screen.getByRole("main").className).toContain(
       "supports-[height:100dvh]:h-[100dvh]"
     )

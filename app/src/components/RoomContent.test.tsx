@@ -101,6 +101,14 @@ function installMockTurnstile() {
   }
 }
 
+const inviteAgent = {
+  peerId: "agent-1",
+  name: "Agent",
+  kind: "agent" as const,
+  room: "test-room",
+  muteState: false,
+}
+
 const baseHookReturn = {
   participants: [] as unknown[],
   messages: [] as unknown[],
@@ -2795,6 +2803,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
     vi.mocked(trackAnalyticsEvent).mockClear()
     mockUseSfuChatRoom.mockReturnValue({
       ...baseHookReturn,
+      participants: [inviteAgent],
       connectionStatus: "connected",
     })
 
@@ -2835,6 +2844,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
     vi.mocked(trackAnalyticsEvent).mockClear()
     mockUseSfuChatRoom.mockReturnValue({
       ...baseHookReturn,
+      participants: [inviteAgent],
       connectionStatus: "connected",
     })
 
@@ -2929,7 +2939,8 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
     // The toolbar exposes exactly the primary controls, and Live Transcript
     // appears once as a feature button — never as a status strip.
     expect(screen.getByRole("button", { name: "Copy link" })).toBeTruthy()
-    expect(screen.getByRole("button", { name: "Invite Agent" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Invite Agent" })).toBeNull()
+    expect(screen.queryByText("01 / DEEP SPACE RELAY")).toBeNull()
     expect(
       screen.getAllByRole("button", { name: "Leave" }).length
     ).toBeGreaterThan(0)
@@ -7254,6 +7265,12 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       // window cannot interfere with the clipboard interaction.
       const writeText = vi.fn().mockResolvedValue(undefined)
       Object.assign(navigator, { clipboard: { writeText } })
+      mockUseSfuChatRoom.mockReturnValue({
+        ...baseHookReturn,
+        connectionStatus: "connected",
+        analyticsRoomId: ROOM_ID,
+        participants: [localParticipant, inviteAgent],
+      })
       const inviteView = render(
         <RoomContent roomName="test-room" nickName="Alice" roomType="audio" />
       )
@@ -7523,7 +7540,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
     expect(screen.getByTestId("room-app-iframe")).toBe(iframe)
   })
 
-  it("uses the intentional two-row mobile header layout with a truncating Room id", () => {
+  it("keeps the desktop header identity separate from human-only controls", () => {
     mockUseSfuChatRoom.mockReturnValue({
       ...baseHookReturn,
       connectionStatus: "connected",
@@ -7551,10 +7568,11 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
     expect(identity.getByText("#test-room")).toBeTruthy()
     expect(identity.getByRole("button", { name: "Leave" })).toBeTruthy()
 
-    // Row 2: exactly the three feature actions. No plumbing labels.
+    // Human-only rooms reserve no column for an Agent invitation.
     const features = within(screen.getByTestId("room-header-features"))
     expect(features.getByRole("button", { name: "Copy link" })).toBeTruthy()
-    expect(features.getByRole("button", { name: "Invite Agent" })).toBeTruthy()
+    expect(features.queryByRole("button", { name: "Invite Agent" })).toBeNull()
+    expect(screen.getByTestId("room-header-toolbar")).toHaveClass("grid-cols-3")
     expect(
       features.getByRole("button", { name: "Live Transcript" })
     ).toBeTruthy()

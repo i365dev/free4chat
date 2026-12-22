@@ -2301,8 +2301,8 @@ export default function RoomContent({
 
   useEffect(() => {
     setMobilePanel(null)
-    if (!isMd) setAgentInviteOpen(false)
-  }, [isMd, isStageAppFullscreen, mobileSheetVisible])
+    if (!isMd || !hasAgentContext) setAgentInviteOpen(false)
+  }, [isMd, isStageAppFullscreen, mobileSheetVisible, hasAgentContext])
 
   useEffect(() => {
     if (!mobilePanel) return
@@ -3445,7 +3445,8 @@ export default function RoomContent({
                 {/* Capture outside taps before they enter a cross-origin iframe. */}
                 <div
                   aria-hidden="true"
-                  className="absolute inset-x-0 top-full z-40 h-screen"
+                  data-testid="mobile-room-backdrop"
+                  className="fixed inset-0 z-40"
                 />
                 <div
                   ref={mobilePanelRef}
@@ -3528,14 +3529,11 @@ export default function RoomContent({
               mobileSheetVisible ? "flex" : "hidden md:flex"
             } flex-none flex-col gap-2 lg:ml-auto lg:flex-row lg:items-center lg:gap-2`}
           >
-            {/* #421: phone controls are secondary to people and Stage. They are
-              shown only while that people-first surface is open, and remain a
-              single mounted toolbar at every breakpoint. */}
             <div
               data-testid="room-header-toolbar"
-              className={`${
-                mobileSheetVisible ? "grid" : "hidden md:grid"
-              } room-header-toolbar grid-cols-2 gap-1 min-[520px]:grid-cols-4 lg:flex lg:items-center`}
+              className={`room-header-toolbar hidden gap-1 md:grid lg:flex lg:items-center ${
+                hasAgentContext ? "grid-cols-4" : "grid-cols-3"
+              }`}
             >
               <button
                 type="button"
@@ -3561,7 +3559,7 @@ export default function RoomContent({
                   {roomLinkCopied ? "Copied!" : "Copy link"}
                 </span>
               </button>
-              {agentInviteControl}
+              {hasAgentContext && agentInviteControl}
               {liveTranscriptControl}
               {/* #402: voice is opt-in and Room-owned — the canonical mic
                 control lives in persistent Room chrome, never on a Stage
@@ -3723,10 +3721,10 @@ export default function RoomContent({
               />
             </div>
             <div className="room-stage-inner relative flex w-full min-w-0 max-w-full flex-1 flex-col overflow-hidden">
-              {isMd && showPeopleStage && (
+              {showPeopleStage && (isMd || hasAgentContext) && (
                 <div className="room-stage-intro" aria-hidden="true">
-                  <span>01 / DEEP SPACE RELAY</span>
-                  <span>
+                  {hasAgentContext && <span>01 / DEEP SPACE RELAY</span>}
+                  <span className="col-start-2">
                     {String(participants.length).padStart(2, "0")} ONLINE
                   </span>
                 </div>

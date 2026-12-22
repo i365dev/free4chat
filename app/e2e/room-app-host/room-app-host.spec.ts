@@ -713,6 +713,10 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
         (element) => getComputedStyle(element).borderWidth
       )
     ).toBe("0px")
+    await expect(page.getByText("01 / DEEP SPACE RELAY")).toHaveCount(0)
+    await expect(
+      page.getByRole("button", { name: "Invite Agent" })
+    ).toHaveCount(0)
     const stageIntro = page.locator(".room-stage-intro")
     const stageGrid = page.getByTestId("room-stage-participants")
     if (isTwoPaneRoom(page)) {
@@ -963,7 +967,16 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
     expect(await appIframe(page).boundingBox()).toEqual(box)
     expect(await iframeIdentityStatus(page)).toBe("before-fullscreen")
     await expectNoPageOverflow(page, "Invite")
-    await page.mouse.click(10, 500)
+    const backdrop = page.getByTestId("mobile-room-backdrop")
+    expect(await backdrop.boundingBox()).toEqual({
+      x: 0,
+      y: 0,
+      ...page.viewportSize()!,
+    })
+    await page.mouse.click(10, page.viewportSize()!.height - 1)
+    await expect(backdrop).toHaveCount(0)
+    expect(await appIframe(page).boundingBox()).toEqual(box)
+    expect(await iframeIdentityStatus(page)).toBe("before-fullscreen")
     await expect(invite).toHaveAttribute("aria-expanded", "false")
     await launcherEntry(page).click()
     await launcherAppButton(page).click()
