@@ -4539,7 +4539,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
         "true"
       )
       expect(
-        screen.getByPlaceholderText("Message the room or @ an Agent…")
+        screen.getByPlaceholderText("Message the room…")
       ).toBeInTheDocument()
 
       // One launch means one iframe and one MessagePort.
@@ -4728,9 +4728,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       const chatPanel = screen
         .getByTestId("interaction-chat")
         .closest(".room-chat-panel")
-      const composer = screen.getByPlaceholderText(
-        "Message the room or @ an Agent…"
-      )
+      const composer = screen.getByPlaceholderText("Message the room…")
       const stage = screen.getByTestId("room-stage")
       const roomShell = screen.getByRole("main")
       const roomHeader = screen
@@ -4958,9 +4956,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       expect(
         screen.getByTestId("interaction-chat").closest(".room-chat-panel")
       ).toBeVisible()
-      expect(
-        screen.getByPlaceholderText("Message the room or @ an Agent…")
-      ).toBeVisible()
+      expect(screen.getByPlaceholderText("Message the room…")).toBeVisible()
       expect(slotIframe("test-app-1")).toBe(iframe)
       expect(channels).toHaveLength(1)
       expect(channels[0].port1.close).not.toHaveBeenCalled()
@@ -5031,9 +5027,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       expect(
         screen.getByTestId("interaction-chat").closest(".room-chat-panel")
       ).not.toBeVisible()
-      expect(
-        screen.getByPlaceholderText("Message the room or @ an Agent…")
-      ).not.toBeVisible()
+      expect(screen.getByPlaceholderText("Message the room…")).not.toBeVisible()
       expect(slotIframe("test-app-1")).toBe(iframe)
       expect(channels[0].port1).toBe(port)
       expect(port.close).not.toHaveBeenCalled()
