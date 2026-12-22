@@ -6164,8 +6164,23 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
           residentHost
         )
 
+        const controls = within(screen.getByTestId("stage-switcher"))
+        fireEvent.click(controls.getByRole("button", { name: "Fullscreen" }))
+        expect(residentHost).toHaveAttribute("data-layout", "fullscreen")
+        expect(
+          screen.getByTestId("room-mic-control-fullscreen")
+        ).toBeInTheDocument()
+        fireEvent.click(
+          within(residentHost).getByRole("button", { name: "Exit fullscreen" })
+        )
+        expect(generatedIframe()).toBe(residentIframe)
+        fireEvent.click(screen.getByTestId("room-mobile-more-tools"))
+        expect(
+          screen.getByRole("button", { name: "Invite Agent" })
+        ).toBeInTheDocument()
+        fireEvent.click(screen.getByTestId("room-mobile-more-tools"))
         const surfaceSwitch = screen.getByTestId("room-mobile-overflow")
-        expect(surfaceSwitch).toHaveTextContent("Task chat →")
+        expect(surfaceSwitch).toHaveTextContent("Chat")
         expect(surfaceSwitch).toHaveAccessibleName("Open Task chat")
         expect(surfaceSwitch).toHaveAttribute("title", "Open Task chat")
         fireEvent.click(surfaceSwitch)
@@ -6193,7 +6208,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
         fireEvent.click(screen.getByTestId("room-mobile-overflow"))
         expect(screen.getByTestId("room-mobile-sheet")).toBeInTheDocument()
         expect(screen.getByTestId("room-mobile-overflow")).toHaveTextContent(
-          "Room chat →"
+          "Chat"
         )
         expect(screen.getByTestId("room-mobile-overflow")).toHaveAccessibleName(
           "Open Room chat"
@@ -6204,6 +6219,10 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
           "aria-selected",
           "true"
         )
+        fireEvent.click(screen.getByTestId("room-mobile-overflow"))
+        fireEvent.click(controls.getByRole("button", { name: "Close" }))
+        expect(generatedSlotHidden()).toBe(true)
+        expect(generatedIframe()).toBe(residentIframe)
       })
 
       it("cancels a pending generated capability prompt when mobile chat hides the Stage", async () => {
@@ -8608,6 +8627,50 @@ describe("RoomContent — invitee funnel and Stage presence", () => {
     })
     expect(screen.queryByTestId("peer-room-app-prompt")).toBeNull()
   })
+
+  it.each(["muted", "live"])(
+    "shows solo mobile voice presence only while live (%s)",
+    async (localMicState) => {
+      vi.stubGlobal("innerWidth", 390)
+      const share = vi.fn().mockResolvedValue(undefined)
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      vi.stubGlobal("navigator", { share, clipboard: { writeText } })
+      try {
+        renderStageRoom({
+          participants: [
+            { ...localParticipant, muteState: localMicState === "muted" },
+          ],
+          localMicState,
+        })
+        fireEvent.click(await screen.findByTestId("stage-apps-launcher"))
+        fireEvent.click(screen.getByTestId("launcher-app-test-app-1"))
+        if (localMicState === "live") {
+          fireEvent.click(
+            within(screen.getByTestId("stage-voice-bar")).getByRole("button", {
+              name: /ME/,
+            })
+          )
+          expect(screen.getByTestId("room-nickname-input")).toHaveValue("Alice")
+        } else expect(screen.queryByTestId("stage-voice-bar")).toBeNull()
+        fireEvent.click(screen.getByRole("button", { name: "Invite" }))
+        expect(screen.getByTestId("room-app-invite-qr-svg")).toBeInTheDocument()
+        const url = window.location.origin + "/room?id=test-room&app=test-app-1"
+        fireEvent.click(screen.getByRole("button", { name: "Share" }))
+        expect(share).toHaveBeenCalledWith({ url })
+        await waitFor(() =>
+          expect(trackAnalyticsEvent).toHaveBeenCalledWith("InviteLinkCopied", {
+            surface: "room_app",
+            roomType: "audio",
+            app: "test-app-1",
+          })
+        )
+        fireEvent.click(screen.getByRole("button", { name: "Copy Link" }))
+        expect(writeText).toHaveBeenCalledWith(url)
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    }
+  )
 
   it("shows a compact voice presence bar with mute state and overflow on the App Stage", async () => {
     renderStageRoom({

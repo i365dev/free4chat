@@ -53,6 +53,10 @@ const EXTERNAL_RUNTIME_RESOURCES: Array<{
 }> = [
   { pattern: "https://fonts.googleapis.com/**", contentType: "text/css" },
   { pattern: "https://fonts.gstatic.com/**", contentType: "font/woff2" },
+  {
+    pattern: "https://cdnjs.cloudflare.com/ajax/libs/webrtc-adapter/**",
+    contentType: "text/javascript",
+  },
   { pattern: "https://umami.bmpi.dev/**", contentType: "text/javascript" },
   {
     pattern: "https://www.googletagmanager.com/**",
@@ -132,7 +136,23 @@ const exitControl = (page: Page) =>
     '[data-testid="room-app-host"] button[aria-label="Exit fullscreen"]'
   )
 const enterControl = (page: Page) =>
-  page.locator('[data-testid="room-app-host"] button[aria-label="Fullscreen"]')
+  page.getByRole("button", { name: "Fullscreen", exact: true })
+const closeControl = (page: Page) =>
+  (isTwoPaneRoom(page)
+    ? host(page)
+    : page.getByTestId("stage-switcher")
+  ).getByRole("button", { name: "Close", exact: true })
+async function expectReady(page: Page, slot = host(page)) {
+  await expect(
+    slot
+      .getByTestId("room-app-iframe")
+      .contentFrame()
+      .getByTestId("fixture-status")
+  ).toHaveText("ready")
+  await expect(slot.getByText("ready", { exact: true })).toHaveCount(
+    isTwoPaneRoom(page) ? 1 : 0
+  )
+}
 
 /** The control must fit inside the profile's viewport, not merely exist. */
 async function expectInsideViewport(page: Page, target: Locator, what: string) {
@@ -431,13 +451,15 @@ test("direct App fills Stage during verification, failure and connected retry", 
     await expect(
       host(page).getByRole("button", { name: "Invite to this activity" })
     ).toHaveCount(0)
-    await expect(host(page).getByTestId("room-app-solo-invite")).toBeVisible()
+    await expect(host(page).getByTestId("room-app-solo-invite")).toHaveCount(
+      width < 768 ? 0 : 1
+    )
 
     await retry.click()
     await expect(page.getByTestId("room-optimistic-app-bar")).not.toContainText(
       "Human check couldn't complete"
     )
-    await expect(host(page).getByText("ready", { exact: true })).toBeVisible()
+    await expectReady(page)
     await expect(page.getByTestId("room-app-connecting-banner")).toHaveCount(0)
     await expectAppFillsStage(page, `${width}px connected`)
     if (width === 390) {
@@ -448,9 +470,12 @@ test("direct App fills Stage during verification, failure and connected retry", 
         await installExternalRuntimeStubs(guest)
         await installMediaShim(guest)
         await guest.goto(`/room?id=${slug}&app=${FIXTURE_ROOM_APP_ID}`)
-        const invite = host(page).getByRole("button", {
-          name: "Invite to this activity",
-        })
+        await expect(
+          page
+            .getByTestId("stage-voice-bar")
+            .getByTestId(/^stage-voice-participant-/)
+        ).toHaveCount(2)
+        const invite = page.getByRole("button", { name: "Invite", exact: true })
         await expect(invite).toBeVisible()
         await expect(
           host(page).getByTestId("room-app-solo-invite")
@@ -727,12 +752,12 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
     // ask for microphone permission, so no synthetic device is installed at
     // all — only a counter that proves no request happened.
     await installMicrophoneCallCounter(page)
-    await openLocalRoom(page, roomSlug, "Alice")
+    await openLocalRoom(page, roomSlug, "Ilyyven")
     expect(
       await microphoneRequestCount(page),
       "opening a Room must not request microphone access"
     ).toBe(0)
-    await enterLocalRoom(page, "Alice")
+    await enterLocalRoom(page, "Ilyyven")
     await expect(roomStage(page)).toHaveAttribute(
       "data-stage-surface",
       "people"
@@ -817,7 +842,7 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
             .locator('[data-self="true"] .participant-avatar__planet')
           const aliceRemoteCard = secondPage
             .locator('[data-testid="room-stage-participants"] > div')
-            .filter({ hasText: "Alice" })
+            .filter({ hasText: "Ilyyven" })
           const aliceRemotePlanet = aliceRemoteCard.locator(
             ".participant-avatar__planet"
           )
@@ -888,6 +913,9 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
     const toolbar = page.getByTestId("room-header-toolbar")
     await expect(toolbar).toBeVisible()
     expect(page.viewportSize()?.width).toBe(390)
+    const nickname = page.getByTestId("room-nickname-edit")
+    expect((await nickname.boundingBox())!.width).toBeGreaterThanOrEqual(72)
+    await nickname.click({ trial: true })
     const roomierColumns = await toolbar.evaluate(
       (element) =>
         getComputedStyle(element).gridTemplateColumns.split(" ").filter(Boolean)
@@ -950,11 +978,13 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
     await expect(appIframe(page)).toBeVisible()
     await expect(host(page)).toHaveAttribute("data-layout", "stage")
     // The real bootstrap handshake completed inside the real sandbox.
-    await expect(host(page).getByText("ready")).toBeVisible()
+    await expectReady(page)
     await expect(fixtureFrame().getByTestId("fixture-status")).toHaveText(
       "ready"
     )
-    await expect(host(page).getByText("Core Fixture App")).toBeVisible()
+    if (isTwoPaneRoom(page))
+      await expect(host(page).getByText("Core Fixture App")).toBeVisible()
+    else await expect(stageAppButton(page)).toContainText("Core Fixture App")
   })
 
   await test.step("the App iframe has sensible geometry and the Room shell survives", async () => {
@@ -963,11 +993,7 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
     expect(box!.width).toBeGreaterThanOrEqual(MIN_IFRAME_WIDTH)
     expect(box!.height).toBeGreaterThanOrEqual(MIN_IFRAME_HEIGHT)
     await expectInsideViewport(page, appIframe(page), "App iframe")
-    await expectInsideViewport(
-      page,
-      host(page).getByRole("button", { name: "Fullscreen" }),
-      "fullscreen control"
-    )
+    await expectInsideViewport(page, enterControl(page), "fullscreen control")
     // Opening the App must not destroy the Room conversation.
     await expect(page.getByTestId("interaction-tablist")).toBeVisible()
     await expectNoPageOverflow(page, "App visible")
@@ -986,6 +1012,52 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
     expect(fixtureSession).toMatch(/^[a-z0-9]{6,}$/)
   })
 
+  await test.step("compact Stage leaves room for the App and keeps tools reachable", async () => {
+    if (isTwoPaneRoom(page)) return
+    const box = await appIframe(page).boundingBox()
+    expect(box!.y).toBeLessThanOrEqual(100)
+    expect(
+      await page.evaluate(
+        () => document.body.scrollWidth <= document.body.clientWidth
+      )
+    ).toBe(true)
+    const nickname = page.getByTestId("room-nickname-edit")
+    await expect(nickname).toHaveText("Ilyyven")
+    expect(
+      await nickname
+        .locator("span")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth)
+    ).toBe(true)
+    await nickname.click()
+    await expect(page.getByTestId("room-nickname-input")).toHaveValue("Ilyyven")
+    await page.getByTestId("room-nickname-editor").getByText("Cancel").click()
+    await expect(page.getByTestId("stage-voice-bar")).toHaveCount(0)
+    const more = page.getByTestId("room-mobile-more-tools")
+    await more.click()
+    const panel = page.getByTestId("room-mobile-more-tools-panel")
+    await expect(panel).toContainText("#" + roomSlug)
+    await expect(
+      panel.getByRole("button", { name: "Live Transcript" })
+    ).toBeVisible()
+    await expect(
+      panel.getByRole("button", { name: "Leave Room" })
+    ).toBeVisible()
+    await expect(
+      page.getByRole("button", { name: "Invite Agent" })
+    ).toHaveCount(0)
+    await more.click()
+    const invite = page.getByRole("button", { name: "Invite", exact: true })
+    await invite.click()
+    await expect(page.getByTestId("room-app-invite-qr-svg")).toBeVisible()
+    await expect(
+      page.getByRole("button", { name: "Copy Link", exact: true })
+    ).toBeVisible()
+    await invite.click()
+    await launcherEntry(page).click()
+    await launcherAppButton(page).click()
+    expect(await iframeIdentityStatus(page)).toBe("before-fullscreen")
+  })
+
   await test.step("phone Room chat hides and People restores the same Stage", async () => {
     if (isTwoPaneRoom(page)) return
 
@@ -1002,9 +1074,7 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
       "aria-expanded",
       "false"
     )
-    await expect(page.getByTestId("room-mobile-overflow")).toHaveText(
-      "← People & Stage"
-    )
+    await expect(page.getByTestId("room-mobile-overflow")).toHaveText("← Stage")
 
     await page.getByTestId("room-mobile-overflow").click()
     await expect(page.getByTestId("room-mobile-sheet")).toBeVisible()
@@ -1013,11 +1083,13 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
       "aria-expanded",
       "true"
     )
-    await expect(page.getByTestId("room-mobile-overflow")).toHaveText(
-      "Room chat →"
-    )
+    await expect(page.getByTestId("room-mobile-overflow")).toHaveText("Chat")
     expect(await stageIdentityStatus(page)).toBe("people-first")
     expect(await iframeIdentityStatus(page)).toBe("before-fullscreen")
+    await expect(fixtureFrame().getByTestId("fixture-session")).toHaveText(
+      fixtureSession!
+    )
+    await expect(fixtureFrame().getByTestId("fixture-ticks")).toHaveText("1")
     await expect(appIframe(page)).toBeVisible()
   })
 
@@ -1091,7 +1163,7 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
   })
 
   await test.step("hide the App and keep the Room usable", async () => {
-    await host(page).getByRole("button", { name: "Close" }).click()
+    await closeControl(page).click()
     await expect(appIframe(page)).toBeHidden()
     await expect(page.getByTestId("room-stage")).toBeVisible()
     await expect(page.getByTestId("room-timeline")).toBeVisible()
@@ -1110,13 +1182,13 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
     await stageAppButton(page).click()
     await expect(appIframe(page)).toBeVisible()
     await expect(host(page)).toHaveAttribute("data-layout", "stage")
-    await expect(host(page).getByText("ready")).toBeVisible()
+    await expectReady(page)
     await expect(fixtureFrame().getByTestId("fixture-status")).toHaveText(
       "ready"
     )
     await expectInsideViewport(
       page,
-      host(page).getByRole("button", { name: "Fullscreen" }),
+      enterControl(page),
       "fullscreen control after reopen"
     )
     await expectNoPageOverflow(page, "App reopened")
@@ -1124,7 +1196,7 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
 
   await test.step("the launcher is a searchable, bounded catalog surface", async () => {
     // Start from the Room: the launcher must be reachable without an App open.
-    await host(page).getByRole("button", { name: "Close" }).click()
+    await closeControl(page).click()
     await expect(appIframe(page)).toBeHidden()
     await launcherEntry(page).click()
     await expect(launcher(page)).toBeVisible()
@@ -1257,7 +1329,7 @@ test("direct entry and launcher switches report the visible curated App", async 
     events.length = 0
     const slug = `app-entry-${viewport.width}-${Date.now().toString(36)}`
     await page.goto(`/room?id=${slug}&app=${FIXTURE_ROOM_APP_ID}`)
-    await expect(host(page).getByText("ready", { exact: true })).toBeVisible()
+    await expectReady(page)
     await expectAppFillsStage(page, "direct entry")
     await expect
       .poll(() => events)
@@ -1285,7 +1357,7 @@ test("direct entry and launcher switches report the visible curated App", async 
     await launcherEntry(page).click()
     await page.getByTestId(`launcher-app-${next}`).click()
     const slot = page.getByTestId(`room-app-slot-${next}`)
-    await expect(slot.getByText("ready", { exact: true })).toBeVisible()
+    await expectReady(page, slot)
     await expectInsideViewport(
       page,
       slot.getByTestId("room-app-iframe"),

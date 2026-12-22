@@ -15,7 +15,7 @@ import {
 import AgentInviteControl from "./AgentInviteControl"
 import AudioVisualizer from "./AudioVisualizer"
 import { LiveTranscriptControl, LiveTranscriptSegments } from "./LiveTranscript"
-import RoomAppHost from "./RoomAppHost"
+import RoomAppHost, { InviteQrCode } from "./RoomAppHost"
 import RoomAppLauncher from "./RoomAppLauncher"
 import RoomAudioSinks from "./RoomAudioSinks"
 import RoomCosmosBackdrop from "./RoomCosmosBackdrop"
@@ -121,12 +121,14 @@ function RoomMicControl({
   enabled,
   onToggle,
   testId,
+  compact = false,
   fullscreen = false,
 }: {
   micState: RoomMicState
   enabled: boolean
   onToggle: () => void
   testId: string
+  compact?: boolean
   fullscreen?: boolean
 }) {
   const label =
@@ -206,7 +208,7 @@ function RoomMicControl({
           </>
         )}
       </svg>
-      <span className="truncate">{label}</span>
+      {!compact && <span className="truncate">{label}</span>}
     </button>
   )
 }
@@ -384,7 +386,7 @@ export default function RoomContent({
   const [activeRoomAppId, setActiveRoomAppId] = useState<string | null>(null)
   const [nicknameEditorOpen, setNicknameEditorOpen] = useState(false)
   const [nicknameDraft, setNicknameDraft] = useState(nickName)
-  const [mobileMoreToolsOpen, setMobileMoreToolsOpen] = useState(false)
+  const [mobilePanel, setMobilePanel] = useState<"invite" | "more" | null>(null)
   const [slowVerification, setSlowVerification] = useState(false)
   const [slowVerificationAttempt, setSlowVerificationAttempt] = useState(0)
   const [peerRoomAppPrompt, setPeerRoomAppPrompt] = useState<{
@@ -2297,7 +2299,7 @@ export default function RoomContent({
   const showToolbarMic = isMd || mobileSheetVisible
 
   useEffect(() => {
-    if (!stageAppVisible || isMd) setMobileMoreToolsOpen(false)
+    if (!stageAppVisible || isMd) setMobilePanel(null)
   }, [isMd, stageAppVisible])
 
   // Peer Stage discovery: a teammate's host-presence beacon (or a valid
@@ -2703,7 +2705,7 @@ export default function RoomContent({
     [sendPermissionResponse]
   )
 
-  const roomAppInviteUrl = (productionAppId: string): string | undefined => {
+  const roomAppInviteUrl = (productionAppId?: string): string | undefined => {
     if (typeof window === "undefined") return undefined
     return buildRoomInviteUrl({
       origin: window.location.origin,
@@ -2746,8 +2748,7 @@ export default function RoomContent({
   }
 
   const copyRoomLink = async () => {
-    const inviteAppId =
-      stageAppVisible && activeRoomAppId ? activeRoomAppId : undefined
+    const inviteAppId = visibleRoomApp?.id
     if (!(await copyInviteLink(inviteAppId))) return
     setRoomLinkCopied(true)
     setTimeout(() => setRoomLinkCopied(false), 2000)
@@ -2900,6 +2901,155 @@ export default function RoomContent({
         />
       </main>
     )
+  }
+
+  const openNicknameEditor = () => {
+    setMobilePanel(null)
+    setNicknameDraft(nickName)
+    setNicknameEditorOpen(true)
+  }
+  const nicknameEditor = nicknameEditorOpen && (
+    <form
+      data-testid="room-nickname-editor"
+      onSubmit={(event) => {
+        event.preventDefault()
+        const trimmed = nicknameDraft.trim()
+        if (!trimmed) return
+        if (trimmed !== nickName) onRenameParticipant?.(trimmed)
+        setNicknameEditorOpen(false)
+      }}
+      className="mt-1 flex min-w-0 items-center gap-1"
+    >
+      <label htmlFor="room-nickname-input" className="sr-only">
+        Nickname
+      </label>
+      <input
+        id="room-nickname-input"
+        data-testid="room-nickname-input"
+        type="text"
+        value={nicknameDraft}
+        maxLength={32}
+        autoFocus
+        onChange={(event) => setNicknameDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault()
+            setNicknameEditorOpen(false)
+          }
+        }}
+        className="min-w-0 flex-1 rounded border border-gray-600 bg-gray-900 px-2 py-1 text-xs text-white focus:border-blue-500 focus:outline-none"
+      />
+      <button
+        type="submit"
+        disabled={!nicknameDraft.trim()}
+        className="rounded border border-emerald-600/50 bg-emerald-600/20 px-2 py-1 text-xs text-emerald-200 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        Save
+      </button>
+      <button
+        type="button"
+        onClick={() => setNicknameEditorOpen(false)}
+        className="rounded border border-gray-700 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700"
+      >
+        Cancel
+      </button>
+    </form>
+  )
+  const voiceBar = stageAppVisible &&
+    !isStageAppFullscreen &&
+    participants.length > 0 &&
+    (!compactMobileStageHeader ||
+      participants.length > 1 ||
+      localMicState === "live") && (
+      <div
+        data-testid="stage-voice-bar"
+        role="group"
+        aria-label="Voice presence"
+        className={
+          compactMobileStageHeader
+            ? "scrollbar-thin flex min-w-0 flex-1 gap-1 overflow-x-auto text-[10px]"
+            : "scrollbar-thin z-10 flex flex-none items-center gap-1 overflow-x-auto border-b border-gray-800 bg-gray-950/80 px-2 py-1 text-[11px]"
+        }
+      >
+        {participants.slice(0, 4).map((participant) => {
+          const isSelf = participant.peerId === LOCAL_PEER_ID
+          return (
+            <div
+              key={participant.peerId}
+              data-testid={`stage-voice-participant-${participant.peerId}`}
+              data-muted={participant.muteState ? "true" : "false"}
+              className={`flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 ${
+                participant.muteState
+                  ? "border-amber-600/40 bg-amber-950/30 text-amber-200"
+                  : "border-emerald-600/40 bg-emerald-950/30 text-emerald-100"
+              } [&:has([data-speaking=true])]:border-emerald-300 [&:has([data-speaking=true])]:bg-emerald-500/30 [&:has([data-speaking=true])]:text-white`}
+            >
+              <AudioVisualizer
+                audio={participant.audioStream}
+                muteState={Boolean(participant.muteState)}
+                size="compact"
+              />
+              {isSelf && compactMobileStageHeader ? (
+                <button
+                  type="button"
+                  title={participant.name}
+                  className="flex items-center gap-1"
+                  onClick={openNicknameEditor}
+                >
+                  <span className="max-w-12 truncate">{participant.name}</span>
+                  (ME)
+                </button>
+              ) : (
+                <span
+                  className="max-w-[7rem] truncate"
+                  title={participant.name}
+                >
+                  {participant.name}
+                  {isSelf ? " (ME)" : ""}
+                </span>
+              )}
+              {participant.muteState && (
+                <span
+                  role="img"
+                  aria-label={`${participant.name} is muted`}
+                  title="Muted"
+                >
+                  🔇
+                </span>
+              )}
+            </div>
+          )
+        })}
+        {participants.length > 4 && (
+          <span
+            data-testid="stage-voice-overflow"
+            className="shrink-0 rounded-full border border-gray-700 bg-gray-800 px-1.5 py-0.5 text-gray-300"
+          >
+            +{participants.length - 4}
+          </span>
+        )}
+      </div>
+    )
+  const productionAppId =
+    visibleRoomApp && resolveProductionRoomAppId(visibleRoomApp.id)
+  const inviteUrl =
+    mobilePanel === "invite"
+      ? roomAppInviteUrl(productionAppId ?? undefined)
+      : undefined
+  const shareInvite = async () => {
+    if (!inviteUrl || !navigator.share) return copyRoomLink()
+    try {
+      await navigator.share({ url: inviteUrl })
+      if (productionAppId) trackRoomAppInviteShared(productionAppId)
+    } catch (error) {
+      if ((error as Error)?.name !== "AbortError") await copyRoomLink()
+    }
+  }
+  const mobileButton =
+    "shrink-0 rounded-md border border-gray-700 bg-gray-800 px-2 text-xs text-gray-200"
+  const togglePanel = (panel: "more" | "invite") => {
+    setNicknameEditorOpen(false)
+    setMobilePanel((current) => (current === panel ? null : panel))
   }
 
   return (
@@ -3062,6 +3212,8 @@ export default function RoomContent({
         className={`room-header ${
           isStageAppFullscreen
             ? "hidden"
+            : compactMobileStageHeader
+            ? "flex flex-none flex-col border-b border-gray-800 px-2 py-1"
             : "flex flex-none flex-col gap-2 border-b border-gray-800 px-4 py-3 lg:flex-row lg:items-center"
         }`}
         hidden={isStageAppFullscreen}
@@ -3070,92 +3222,110 @@ export default function RoomContent({
       >
         <div
           data-testid="room-header-identity"
-          className="flex min-w-0 items-center gap-2"
+          className={
+            compactMobileStageHeader
+              ? "flex h-9 min-w-0 gap-1"
+              : "flex min-w-0 items-center gap-2"
+          }
         >
-          <div className="flex min-w-0 flex-1 flex-col">
-            <div className="flex min-w-0 items-center gap-2">
-              <h1 className="min-w-0 truncate text-lg font-medium lg:flex-none">
-                #{roomName}
-              </h1>
+          <div
+            className={
+              compactMobileStageHeader
+                ? "contents"
+                : "flex min-w-0 flex-1 flex-col"
+            }
+          >
+            <div
+              className={
+                compactMobileStageHeader
+                  ? "contents"
+                  : "flex min-w-0 items-center gap-2"
+              }
+            >
+              <div
+                className={compactMobileStageHeader ? "sr-only" : "contents"}
+              >
+                <h1 className="min-w-0 truncate text-lg font-medium lg:flex-none">
+                  #{roomName}
+                </h1>
+              </div>
               <button
                 type="button"
                 data-testid="room-nickname-edit"
                 aria-label="Edit nickname"
                 title={`Edit nickname (${nickName})`}
-                onClick={() => {
-                  setNicknameDraft(nickName)
-                  setNicknameEditorOpen((open) => !open)
-                }}
-                className="min-w-0 max-w-[9rem] shrink truncate rounded border border-gray-700/70 bg-gray-800/70 px-1.5 py-0.5 text-[11px] text-gray-300 hover:bg-gray-700 hover:text-white"
+                onClick={() =>
+                  nicknameEditorOpen
+                    ? setNicknameEditorOpen(false)
+                    : openNicknameEditor()
+                }
+                className={
+                  compactMobileStageHeader
+                    ? "flex min-w-0 max-w-[8.5rem] items-center gap-1 rounded-full border border-gray-700 bg-gray-800 px-2 text-xs"
+                    : "min-w-[72px] max-w-[9rem] shrink truncate rounded border border-gray-700/70 bg-gray-800/70 px-1.5 py-0.5 text-[11px] text-gray-300 hover:bg-gray-700 hover:text-white md:min-w-0"
+                }
               >
-                {nickName}
+                {compactMobileStageHeader && (
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    className="h-3 w-3 shrink-0"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  >
+                    <path d="M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4" />
+                  </svg>
+                )}
+                <span className="truncate">{nickName}</span>
               </button>
             </div>
-            {nicknameEditorOpen && (
-              <form
-                data-testid="room-nickname-editor"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  const trimmed = nicknameDraft.trim()
-                  if (!trimmed) return
-                  if (trimmed !== nickName) onRenameParticipant?.(trimmed)
-                  setNicknameEditorOpen(false)
-                }}
-                className="mt-1 flex min-w-0 items-center gap-1"
-              >
-                <label htmlFor="room-nickname-input" className="sr-only">
-                  Nickname
-                </label>
-                <input
-                  id="room-nickname-input"
-                  data-testid="room-nickname-input"
-                  type="text"
-                  value={nicknameDraft}
-                  maxLength={32}
-                  autoFocus
-                  onChange={(event) => setNicknameDraft(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape") {
-                      event.preventDefault()
-                      setNicknameEditorOpen(false)
-                    }
-                  }}
-                  className="min-w-0 flex-1 rounded border border-gray-600 bg-gray-900 px-2 py-1 text-xs text-white focus:border-blue-500 focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={!nicknameDraft.trim()}
-                  className="rounded border border-emerald-600/50 bg-emerald-600/20 px-2 py-1 text-xs text-emerald-200 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  Save
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNicknameEditorOpen(false)}
-                  className="rounded border border-gray-700 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700"
-                >
-                  Cancel
-                </button>
-              </form>
-            )}
+            {!compactMobileStageHeader && nicknameEditor}
             {/* Phone signal line. Below `md` this is the whole "who is here and
                 what is the Agent doing" projection, so the interaction pane can
                 own the viewport instead of a row of participant cards. It is
                 plain bounded text and never a control. */}
             <p
               data-testid="room-mobile-signal"
-              className="truncate text-xs text-gray-400 md:hidden"
+              className={
+                compactMobileStageHeader
+                  ? "mr-auto shrink-0 self-center text-[11px] text-emerald-200"
+                  : "truncate text-xs text-gray-400 md:hidden"
+              }
             >
-              {mobileRoomSignal}
+              {compactMobileStageHeader && participants.length ? (
+                <>
+                  <span aria-hidden="true">● </span>
+                  {participants.length}
+                  <span className="sr-only"> online</span>
+                </>
+              ) : (
+                mobileRoomSignal
+              )}
             </p>
           </div>
-          {showMobileChatMic && (
+          {(showMobileChatMic || compactMobileStageHeader) && (
             <RoomMicControl
+              compact={compactMobileStageHeader}
               micState={localMicState}
               enabled={connectionStatus === "connected"}
               onToggle={toggleMicrophone}
               testId="room-mic-control"
             />
+          )}
+          {compactMobileStageHeader && (
+            <button
+              type="button"
+              aria-expanded={mobilePanel === "invite"}
+              className={
+                humanParticipantCount === 1
+                  ? "shrink-0 rounded-md bg-emerald-400 px-2 text-xs font-semibold text-emerald-950"
+                  : mobileButton
+              }
+              onClick={() => togglePanel("invite")}
+            >
+              Invite
+            </button>
           )}
           {/* The one mounted participant/Stage panel is discoverable by purpose,
               not a generic overflow glyph. */}
@@ -3179,6 +3349,7 @@ export default function RoomContent({
                 : "Return to people and Stage"
             }
             onClick={() => {
+              setMobilePanel(null)
               if (mobileSheetVisible) {
                 const returnToTask = taskProjections.some(
                   (task) => task.requestId === mobileSheetReturnInteraction
@@ -3198,114 +3369,165 @@ export default function RoomContent({
                 setMobileRoomSheetOpen(true)
               }
             }}
-            className="room-mobile-surface-switch shrink-0 rounded-md border border-gray-700 bg-gray-800 px-2.5 py-1 text-xs text-gray-300 hover:bg-gray-700 md:hidden"
+            className={
+              compactMobileStageHeader
+                ? mobileButton
+                : "room-mobile-surface-switch shrink-0 rounded-md border border-gray-700 bg-gray-800 px-2.5 py-1 text-xs text-gray-300 hover:bg-gray-700 md:hidden"
+            }
           >
-            {mobileSheetVisible
+            {compactMobileStageHeader
+              ? mobileSheetVisible
+                ? "Chat"
+                : "← Stage"
+              : mobileSheetVisible
               ? mobileSheetReturnTask
                 ? "Task chat →"
                 : "Room chat →"
               : "← People & Stage"}
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              leaveRoom()
-              router.push("/")
-            }}
-            className={`room-header-leave ${
-              mobileSheetVisible ? "inline-flex" : "hidden"
-            } shrink-0 rounded-md border border-gray-700 bg-gray-800 px-3 py-1 text-xs text-gray-300 hover:bg-gray-700 lg:hidden`}
-          >
-            Leave
-          </button>
-        </div>
-        <div
-          data-testid="room-header-features"
-          className={`${
-            mobileSheetVisible ? "flex" : "hidden md:flex"
-          } flex-none flex-col gap-2 lg:ml-auto lg:flex-row lg:items-center lg:gap-2`}
-        >
-          {/* #421: phone controls are secondary to people and Stage. They are
-              shown only while that people-first surface is open, and remain a
-              single mounted toolbar at every breakpoint. */}
-          <div
-            data-testid="room-header-toolbar"
-            className={`${
-              mobileSheetVisible ? "grid" : "hidden md:grid"
-            } room-header-toolbar grid-cols-2 gap-1 min-[520px]:grid-cols-4 lg:flex lg:items-center`}
-          >
+          {compactMobileStageHeader ? (
             <button
               type="button"
-              onClick={copyRoomLink}
-              className="flex min-w-0 items-center justify-center gap-1 rounded-md border border-gray-700 bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700"
-              title="Copy room link"
+              data-testid="room-mobile-more-tools"
+              aria-label="More tools"
+              aria-expanded={mobilePanel === "more"}
+              className={mobileButton}
+              onClick={() => togglePanel("more")}
             >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                className="h-3.5 w-3.5 shrink-0"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"
-                />
-              </svg>
-              <span className="truncate">
-                {roomLinkCopied ? "Copied!" : "Copy link"}
-              </span>
+              •••
             </button>
-            {compactMobileStageHeader ? (
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                leaveRoom()
+                router.push("/")
+              }}
+              className={`room-header-leave ${
+                mobileSheetVisible ? "inline-flex" : "hidden"
+              } shrink-0 rounded-md border border-gray-700 bg-gray-800 px-3 py-1 text-xs text-gray-300 hover:bg-gray-700 lg:hidden`}
+            >
+              Leave
+            </button>
+          )}
+        </div>
+        {compactMobileStageHeader ? (
+          <>
+            {nicknameEditor}
+            {mobilePanel === "invite" && inviteUrl && (
+              <div className="mt-1 flex max-h-[50dvh] flex-wrap items-center justify-center gap-2 overflow-y-auto rounded border border-gray-700 bg-gray-950 p-2">
+                {typeof navigator.share === "function" && (
+                  <button
+                    className={mobileButton + " h-9"}
+                    onClick={shareInvite}
+                  >
+                    Share
+                  </button>
+                )}
+                <button
+                  className={mobileButton + " h-9"}
+                  onClick={copyRoomLink}
+                >
+                  {roomLinkCopied ? "Copied!" : "Copy Link"}
+                </button>
+                <div className="rounded bg-white p-1">
+                  <InviteQrCode value={inviteUrl} />
+                </div>
+              </div>
+            )}
+            {mobilePanel === "more" && (
+              <div
+                data-testid="room-mobile-more-tools-panel"
+                className="room-header-toolbar mt-1 flex flex-wrap items-center gap-1 rounded border border-gray-700 bg-gray-950 p-1"
+              >
+                <span className="w-full break-all px-1 text-sm">
+                  #{roomName}
+                </span>
+                <button className={mobileButton} onClick={copyRoomLink}>
+                  {roomLinkCopied ? "Copied!" : "Copy room link"}
+                </button>
+                {(participants.some((p) => p.kind === "agent") ||
+                  taskProjections.length > 0) &&
+                  agentInviteControl}
+                {liveTranscriptControl}
+                <button
+                  className="room-header-leave rounded border px-2 text-xs"
+                  onClick={() => {
+                    leaveRoom()
+                    router.push("/")
+                  }}
+                >
+                  Leave Room
+                </button>
+              </div>
+            )}
+          </>
+        ) : (
+          <div
+            data-testid="room-header-features"
+            className={`${
+              mobileSheetVisible ? "flex" : "hidden md:flex"
+            } flex-none flex-col gap-2 lg:ml-auto lg:flex-row lg:items-center lg:gap-2`}
+          >
+            {/* #421: phone controls are secondary to people and Stage. They are
+              shown only while that people-first surface is open, and remain a
+              single mounted toolbar at every breakpoint. */}
+            <div
+              data-testid="room-header-toolbar"
+              className={`${
+                mobileSheetVisible ? "grid" : "hidden md:grid"
+              } room-header-toolbar grid-cols-2 gap-1 min-[520px]:grid-cols-4 lg:flex lg:items-center`}
+            >
               <button
                 type="button"
-                data-testid="room-mobile-more-tools"
-                aria-expanded={mobileMoreToolsOpen}
-                onClick={() => setMobileMoreToolsOpen((open) => !open)}
+                onClick={copyRoomLink}
                 className="flex min-w-0 items-center justify-center gap-1 rounded-md border border-gray-700 bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700"
+                title="Copy room link"
               >
-                More {mobileMoreToolsOpen ? "▴" : "▾"}
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  className="h-3.5 w-3.5 shrink-0"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"
+                  />
+                </svg>
+                <span className="truncate">
+                  {roomLinkCopied ? "Copied!" : "Copy link"}
+                </span>
               </button>
-            ) : (
-              <>
-                {agentInviteControl}
-                {liveTranscriptControl}
-              </>
-            )}
-            {/* #402: voice is opt-in and Room-owned — the canonical mic
-                control lives in persistent Room chrome, never on a Stage
-                surface, so it survives Room Apps / screen share / Live View. */}
-            {showToolbarMic && (
-              <RoomMicControl
-                micState={localMicState}
-                enabled={connectionStatus === "connected"}
-                onToggle={toggleMicrophone}
-                testId="room-mic-control"
-              />
-            )}
-          </div>
-          {compactMobileStageHeader && mobileMoreToolsOpen && (
-            <div
-              data-testid="room-mobile-more-tools-panel"
-              className="flex flex-wrap items-center gap-1 rounded-md border border-gray-800 bg-gray-950/60 p-1"
-            >
               {agentInviteControl}
               {liveTranscriptControl}
+              {/* #402: voice is opt-in and Room-owned — the canonical mic
+                control lives in persistent Room chrome, never on a Stage
+                surface, so it survives Room Apps / screen share / Live View. */}
+              {showToolbarMic && (
+                <RoomMicControl
+                  micState={localMicState}
+                  enabled={connectionStatus === "connected"}
+                  onToggle={toggleMicrophone}
+                  testId="room-mic-control"
+                />
+              )}
             </div>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              leaveRoom()
-              router.push("/")
-            }}
-            className="room-header-leave hidden shrink-0 rounded-md border border-gray-700 bg-gray-800 px-3 py-1 text-xs text-gray-300 hover:bg-gray-700 lg:inline-flex"
-          >
-            Leave
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => {
+                leaveRoom()
+                router.push("/")
+              }}
+              className="room-header-leave hidden shrink-0 rounded-md border border-gray-700 bg-gray-800 px-3 py-1 text-xs text-gray-300 hover:bg-gray-700 lg:inline-flex"
+            >
+              Leave
+            </button>
+          </div>
+        )}
       </header>
 
       {error !== "" && connectionStatus !== "verification_failed" && (
@@ -3501,7 +3723,8 @@ export default function RoomContent({
                 recent/current Apps stay inline, and every promoted runtime
                 remains one action away in the launcher. Stage selection stays
                 independent from the conversation scope in the right pane. */}
-              {(roomApps.length > 0 ||
+              {(compactMobileStageHeader ||
+                roomApps.length > 0 ||
                 activeScreenShares.length > 0 ||
                 Boolean(activeTaskLiveView) ||
                 Boolean(activeTaskGeneratedApp)) && (
@@ -3509,14 +3732,21 @@ export default function RoomContent({
                   role="tablist"
                   aria-label="Stage"
                   data-testid="stage-switcher"
-                  className={`scrollbar-thin z-10 flex-none gap-1 overflow-x-auto border-b border-gray-800 bg-gray-950/80 p-2 ${
-                    isStageAppFullscreen ? "hidden" : "flex"
-                  }`}
+                  className={`scrollbar-thin z-10 flex-none gap-1 overflow-x-auto border-b border-gray-800 bg-gray-950/80 ${
+                    compactMobileStageHeader
+                      ? "h-[38px] items-center px-1"
+                      : "p-2"
+                  } ${isStageAppFullscreen ? "hidden" : "flex"}`}
                   hidden={isStageAppFullscreen}
                   aria-hidden={isStageAppFullscreen}
                   inert={isStageAppFullscreen}
                 >
-                  {inlineRoomApps.map((app) => {
+                  {(compactMobileStageHeader
+                    ? visibleRoomApp
+                      ? [visibleRoomApp]
+                      : []
+                    : inlineRoomApps
+                  ).map((app) => {
                     const selected = activeRoomAppId === app.id
                     return (
                       <button
@@ -3535,7 +3765,11 @@ export default function RoomContent({
                           }
                           selectRoomApp(app.id)
                         }}
-                        className={`flex max-w-[9rem] shrink-0 items-center gap-1 rounded px-2 py-1 text-xs ${
+                        className={`flex ${
+                          compactMobileStageHeader
+                            ? "max-w-[30%]"
+                            : "max-w-[9rem]"
+                        } shrink-0 items-center gap-1 rounded px-2 py-1 text-xs ${
                           selected
                             ? "bg-blue-600 text-white"
                             : "text-gray-400 hover:bg-gray-800 hover:text-gray-200"
@@ -3594,12 +3828,16 @@ export default function RoomContent({
                       Live View
                     </button>
                   )}
-                  {activeTaskGeneratedApp && (
+                  {(activeTaskGeneratedApp ||
+                    (compactMobileStageHeader && visibleGeneratedRoomApp)) && (
                     <button
                       type="button"
                       data-testid="stage-view-generated-app"
                       onClick={() =>
-                        void openGeneratedApp(activeTaskGeneratedApp)
+                        compactMobileStageHeader && visibleGeneratedRoomApp
+                          ? clearStageApp()
+                          : activeTaskGeneratedApp &&
+                            void openGeneratedApp(activeTaskGeneratedApp)
                       }
                       aria-pressed={Boolean(visibleGeneratedRoomApp)}
                       className={`shrink-0 rounded px-2 py-1 text-xs ${
@@ -3609,7 +3847,7 @@ export default function RoomContent({
                       }`}
                     >
                       {generatedAppLoading ===
-                      activeTaskGeneratedApp.appInstanceId
+                      activeTaskGeneratedApp?.appInstanceId
                         ? "Loading App…"
                         : "Task App"}
                     </button>
@@ -3647,64 +3885,59 @@ export default function RoomContent({
                       )}
                     </div>
                   )}
+                  {compactMobileStageHeader && effectiveStageOwner && (
+                    <>
+                      {voiceBar}
+                      <div className="sticky right-0 ml-auto flex shrink-0 bg-gray-950">
+                        <button
+                          type="button"
+                          aria-label="Fullscreen"
+                          className="grid h-9 w-9 place-items-center"
+                          onClick={() =>
+                            effectiveStageOwner.kind === "curated"
+                              ? toggleRoomAppFullscreen(effectiveStageOwner.id)
+                              : toggleGeneratedAppFullscreen(
+                                  effectiveStageOwner.id
+                                )
+                          }
+                        >
+                          <svg
+                            aria-hidden="true"
+                            className="h-4 w-4"
+                            viewBox="0 0 24 24"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            fill="none"
+                          >
+                            <path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6" />
+                          </svg>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Close"
+                          className="grid h-9 w-9 place-items-center"
+                          onClick={() =>
+                            effectiveStageOwner.kind === "curated"
+                              ? hideRoomApp(effectiveStageOwner.id)
+                              : hideGeneratedApp(effectiveStageOwner.id)
+                          }
+                        >
+                          <svg
+                            aria-hidden="true"
+                            className="h-4 w-4"
+                            viewBox="0 0 24 24"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                          >
+                            <path d="m5 5 14 14M19 5 5 19" />
+                          </svg>
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
-              {stageAppVisible &&
-                !isStageAppFullscreen &&
-                participants.length > 0 && (
-                  <div
-                    data-testid="stage-voice-bar"
-                    role="group"
-                    aria-label="Voice presence"
-                    className="scrollbar-thin z-10 flex flex-none items-center gap-1 overflow-x-auto border-b border-gray-800 bg-gray-950/80 px-2 py-1 text-[11px]"
-                  >
-                    {participants.slice(0, 4).map((participant) => {
-                      const isSelf = participant.peerId === LOCAL_PEER_ID
-                      return (
-                        <div
-                          key={participant.peerId}
-                          data-testid={`stage-voice-participant-${participant.peerId}`}
-                          data-muted={participant.muteState ? "true" : "false"}
-                          className={`flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 ${
-                            participant.muteState
-                              ? "border-amber-600/40 bg-amber-950/30 text-amber-200"
-                              : "border-emerald-600/40 bg-emerald-950/30 text-emerald-100"
-                          } [&:has([data-speaking=true])]:border-emerald-300 [&:has([data-speaking=true])]:bg-emerald-500/30 [&:has([data-speaking=true])]:text-white`}
-                        >
-                          <AudioVisualizer
-                            audio={participant.audioStream}
-                            muteState={Boolean(participant.muteState)}
-                            size="compact"
-                          />
-                          <span
-                            className="max-w-[7rem] truncate"
-                            title={participant.name}
-                          >
-                            {participant.name}
-                            {isSelf ? " (ME)" : ""}
-                          </span>
-                          {participant.muteState && (
-                            <span
-                              role="img"
-                              aria-label={`${participant.name} is muted`}
-                              title="Muted"
-                            >
-                              🔇
-                            </span>
-                          )}
-                        </div>
-                      )
-                    })}
-                    {participants.length > 4 && (
-                      <span
-                        data-testid="stage-voice-overflow"
-                        className="shrink-0 rounded-full border border-gray-700 bg-gray-800 px-1.5 py-0.5 text-gray-300"
-                      >
-                        +{participants.length - 4}
-                      </span>
-                    )}
-                  </div>
-                )}
+              {!compactMobileStageHeader && voiceBar}
               {/* Resident App hosts: every launched App stays mounted for this
                 browser Room session. Stage navigation only toggles visibility,
                 so hiding one never destroys its iframe or MessagePort. Hidden
@@ -3794,6 +4027,7 @@ export default function RoomContent({
                         visible={
                           isActive && stageSurfaceVisible && !reconnectBlocked
                         }
+                        compactMobileChrome={compactMobileStageHeader}
                         isFullscreen={isFullscreen}
                         onToggleFullscreen={() =>
                           toggleGeneratedAppFullscreen(
@@ -3849,6 +4083,7 @@ export default function RoomContent({
                         visible={
                           visible && stageSurfaceVisible && !reconnectBlocked
                         }
+                        compactMobileChrome={compactMobileStageHeader}
                         isFullscreen={isFullscreen}
                         onToggleFullscreen={() =>
                           toggleRoomAppFullscreen(app.id)

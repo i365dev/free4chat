@@ -535,7 +535,11 @@ describe("RoomContent — narrow-screen composition", () => {
     fireEvent.click(screen.getByTestId("stage-apps-launcher"))
     fireEvent.click(screen.getByTestId("launcher-app-test-app-1"))
     const host = screen.getByTestId("room-app-host")
-    fireEvent.click(within(host).getByRole("button", { name: "Fullscreen" }))
+    fireEvent.click(
+      within(screen.getByTestId("stage-switcher")).getByRole("button", {
+        name: "Fullscreen",
+      })
+    )
 
     // Focus mode is a Room layout state, not a phone sheet: it replaces the
     // initial people-first overlay with the same single panel.
@@ -547,7 +551,7 @@ describe("RoomContent — narrow-screen composition", () => {
     expect(stage).toContainElement(host)
   })
 
-  it("opens the Room Stage directly for a 390px direct Room App and keeps the solo invite visible", () => {
+  it("opens the Room Stage directly for a 390px direct Room App with one prominent invite", () => {
     window.innerWidth = PHONE_WIDTH
     const tierList = {
       id: "tier-list",
@@ -576,14 +580,17 @@ describe("RoomContent — narrow-screen composition", () => {
     expect(classes(stage)).not.toContain("hidden")
     expect(screen.getByTestId("room-mobile-sheet")).toContainElement(stage)
     const host = screen.getByTestId("room-app-host")
-    expect(within(host).getByTestId("room-app-solo-invite")).toBeVisible()
+    expect(within(host).queryByTestId("room-app-solo-invite")).toBeNull()
+    expect(screen.getByRole("button", { name: "Invite" })).toHaveClass(
+      "bg-emerald-400"
+    )
     expect(within(host).getByTestId("room-app-iframe")).toBeVisible()
     expect(
       classes(screen.getByTestId("room-app-slot-tier-list"))
     ).not.toContain("hidden")
   })
 
-  it("shows the solo-human invite prompt inside the 390px phone sheet and copies the clean Room URL", async () => {
+  it("copies the curated App URL from the 390px phone header", async () => {
     window.innerWidth = PHONE_WIDTH
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.assign(navigator, { clipboard: { writeText } })
@@ -597,19 +604,14 @@ describe("RoomContent — narrow-screen composition", () => {
 
     const sheet = screen.getByTestId("room-mobile-sheet")
     const host = within(sheet).getByTestId("room-app-host")
-    const soloStrip = within(host).getByTestId("room-app-solo-invite")
-    expect(soloStrip).toHaveTextContent(
-      "Only you are in this Room — share the link to invite others"
-    )
+    fireEvent.click(screen.getByRole("button", { name: "Invite" }))
     const iframe = within(host).getByTestId("room-app-iframe")
     expect(iframe).toBeVisible()
     expect(classes(iframe)).toContain("flex-1")
     expect(classes(iframe)).toContain("min-h-0")
 
     vi.mocked(trackAnalyticsEvent).mockClear()
-    fireEvent.click(
-      within(soloStrip).getByRole("button", { name: "Copy Link" })
-    )
+    fireEvent.click(screen.getByRole("button", { name: "Copy Link" }))
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1))
     expect(writeText).toHaveBeenLastCalledWith(
       `${window.location.origin}/room?id=test-room&app=test-app-1`
@@ -619,7 +621,7 @@ describe("RoomContent — narrow-screen composition", () => {
       roomType: "audio",
       app: "test-app-1",
     })
-    expect(await within(soloStrip).findByText("Copied!")).toBeInTheDocument()
+    expect(await screen.findByText("Copied!")).toBeInTheDocument()
   })
 
   it("collapses secondary tools and hides the people label while a Room App owns the phone Stage", () => {
@@ -631,14 +633,14 @@ describe("RoomContent — narrow-screen composition", () => {
 
     expect(screen.queryByText("People in this Room")).toBeNull()
     const more = screen.getByTestId("room-mobile-more-tools")
-    expect(more).toHaveTextContent("More ▾")
+    expect(more).toHaveAttribute("aria-expanded", "false")
     expect(screen.queryByRole("button", { name: "Invite Agent" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Live Transcript" })).toBeNull()
-    expect(screen.getByRole("button", { name: "Copy link" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "Invite" })).toBeVisible()
     expect(screen.getByTestId("room-mic-control")).toBeVisible()
 
     fireEvent.click(more)
-    expect(more).toHaveTextContent("More ▴")
+    expect(more).toHaveAttribute("aria-expanded", "true")
     const panel = screen.getByTestId("room-mobile-more-tools-panel")
     expect(
       within(panel).getByRole("button", { name: "Invite Agent" })
