@@ -50,6 +50,15 @@ describe("Room feedback", () => {
     expect(params.get("subject")).toBe("[Free4Chat Feedback] Website")
     expect(params.get("body")).toContain("View: discovery")
     expect(params.get("body")).toContain("Participants: Not in a room")
+    expect(draft.template).toBe(
+      "To: " +
+        draft.address +
+        "\nSubject: " +
+        params.get("subject") +
+        "\n\n" +
+        params.get("body")
+    )
+    expect(draft.diagnostics).toContain("Participants: Not in a room")
   })
 
   test("rejects synthetic events and automated browsers", () => {

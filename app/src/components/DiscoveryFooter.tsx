@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react"
+import { useRef, useState, type MouseEvent } from "react"
 
 import Link from "next/link"
 
-import { prepareFeedback } from "../lib/feedback"
+import FeedbackDialog from "./FeedbackDialog"
+import { prepareFeedback, type FeedbackDraft } from "../lib/feedback"
 
 const GROUPS: Array<{
   heading: string
@@ -55,16 +56,8 @@ const GROUPS: Array<{
  * homepage, and the docs. Intentionally compact — not a docs portal.
  */
 export default function DiscoveryFooter() {
-  const [feedbackStatus, setFeedbackStatus] = useState("")
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const attempt = useRef(0)
-  useEffect(
-    () => () => {
-      attempt.current++
-      clearTimeout(timer.current)
-    },
-    []
-  )
+  const [feedbackDraft, setFeedbackDraft] = useState<FeedbackDraft | null>(null)
+  const feedbackTrigger = useRef<HTMLButtonElement | null>(null)
   const contact = (event: MouseEvent<HTMLButtonElement>) => {
     const draft = prepareFeedback(event.nativeEvent, navigator.webdriver, {
       surface: "discovery",
@@ -74,32 +67,8 @@ export default function DiscoveryFooter() {
       userAgent: navigator.userAgent,
     })
     if (!draft) return
-    const current = ++attempt.current
-    clearTimeout(timer.current)
-    setFeedbackStatus("Opening your email app")
-    try {
-      void navigator.clipboard
-        ?.writeText(draft.address)
-        .then(() => {
-          if (current === attempt.current) {
-            setFeedbackStatus(
-              "Opening your email app (address copied to clipboard)"
-            )
-          }
-        })
-        .catch(() => {})
-    } catch {
-      // Clipboard support is optional; keep the draft available.
-    }
-    try {
-      window.location.assign(draft.uri)
-    } catch {
-      setFeedbackStatus("Could not open your email app")
-    }
-    timer.current = setTimeout(() => {
-      attempt.current++
-      setFeedbackStatus("")
-    }, 3500)
+    feedbackTrigger.current = event.currentTarget
+    setFeedbackDraft(draft)
   }
   return (
     <nav
@@ -130,6 +99,7 @@ export default function DiscoveryFooter() {
                 <button
                   type="button"
                   className="text-left text-emerald-500 hover:text-emerald-200"
+                  aria-haspopup="dialog"
                   onClick={contact}
                 >
                   Contact
@@ -139,14 +109,12 @@ export default function DiscoveryFooter() {
           </ul>
         </div>
       ))}
-      {feedbackStatus && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="pointer-events-none fixed bottom-4 left-1/2 z-50 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded border border-gray-700 bg-gray-950 px-3 py-2 text-center text-sm text-gray-200 shadow-lg"
-        >
-          {feedbackStatus}
-        </div>
+      {feedbackDraft && (
+        <FeedbackDialog
+          draft={feedbackDraft}
+          restoreFocusTo={feedbackTrigger.current}
+          onClose={() => setFeedbackDraft(null)}
+        />
       )}
     </nav>
   )

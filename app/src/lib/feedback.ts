@@ -73,12 +73,7 @@ export function prepareFeedback(
     "[Free4Chat Feedback] " +
     (context.app ||
       (context.surface === "discovery" ? "Website" : "Voice & Chat Room"))
-  const body = [
-    "What happened or what could work better:",
-    "",
-    "",
-    "---",
-    "Diagnostic context (no room link or personal content included):",
+  const diagnostics = [
     "App: " + app,
     "View: " + context.surface,
     "Participants: " +
@@ -89,9 +84,19 @@ export function prepareFeedback(
         : "2+ (paired)"),
     "Viewport: " + context.width + "x" + context.height,
     "Browser: " + coarseBrowser(context.userAgent),
+  ]
+  const body = [
+    "What happened or what could work better:",
+    "",
+    "",
+    "---",
+    "Diagnostic context (no room link or personal content included):",
+    ...diagnostics,
   ].join("\n")
   return {
     address,
+    diagnostics,
+    template: "To: " + address + "\nSubject: " + subject + "\n\n" + body,
     uri:
       scheme +
       address +
@@ -101,3 +106,5 @@ export function prepareFeedback(
       encodeURIComponent(body),
   }
 }
+
+export type FeedbackDraft = NonNullable<ReturnType<typeof prepareFeedback>>

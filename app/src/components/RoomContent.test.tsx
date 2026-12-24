@@ -46,6 +46,7 @@ import {
 } from "../common/roomAppRecents"
 import { TASK_PASTE_ATTACHMENT_THRESHOLD } from "../common/taskPaste"
 import { RoomSession } from "../do/RoomSession"
+import * as feedback from "../lib/feedback"
 import type { RoomRecord, RoomState } from "../room/types"
 
 const TEST_ROOM_APP_CATALOG = Array.from({ length: 10 }, (_, index) => {
@@ -2795,6 +2796,60 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
     expect(screen.getByLabelText("Status Completed")).toBeInTheDocument()
     expect(screen.getByLabelText("Status Failed")).toBeInTheDocument()
     expect(screen.queryByLabelText("Task unavailable")).toBeNull()
+  })
+
+  it("keeps feedback out of primary desktop controls and opens a draft only for an allowed gesture", () => {
+    const originalWidth = window.innerWidth
+    window.innerWidth = 1440
+    const actual = feedback.prepareFeedback
+    const spy = vi.spyOn(feedback, "prepareFeedback")
+    mockUseSfuChatRoom.mockReturnValue({
+      ...baseHookReturn,
+      participants: [inviteAgent],
+      connectionStatus: "connected",
+    })
+    try {
+      render(
+        <RoomContent roomName="test-room" nickName="tester" roomType="audio" />
+      )
+      const trigger = screen.getByRole("button", {
+        name: "Feedback and bug report",
+      })
+      expect(screen.getByTestId("room-header-toolbar")).not.toContainElement(
+        trigger
+      )
+      fireEvent.click(trigger)
+      expect(
+        screen.queryByRole("dialog", { name: "Send feedback" })
+      ).not.toBeInTheDocument()
+      spy.mockImplementation((_gesture, _webdriver, context) =>
+        actual({ isTrusted: true }, false, context)
+      )
+      fireEvent.click(trigger)
+      const dialog = screen.getByRole("dialog", { name: "Send feedback" })
+      expect(dialog).toHaveTextContent(
+        "No room link, nickname, or chat messages are included."
+      )
+      expect(
+        within(dialog).getByRole("button", { name: "Copy email" })
+      ).toBeVisible()
+      expect(
+        within(dialog).getByRole("button", { name: "Copy report template" })
+      ).toBeVisible()
+      expect(
+        within(dialog).getByRole("button", { name: "Open Email App" })
+      ).toBeVisible()
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Close feedback" })
+      )
+      expect(
+        screen.queryByRole("dialog", { name: "Send feedback" })
+      ).not.toBeInTheDocument()
+      expect(trigger).toHaveFocus()
+    } finally {
+      spy.mockRestore()
+      window.innerWidth = originalWidth
+    }
   })
 
   it("copies the Agent invite only through the popover action", async () => {
@@ -7572,7 +7627,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
     const features = within(screen.getByTestId("room-header-features"))
     expect(features.getByRole("button", { name: "Copy link" })).toBeTruthy()
     expect(features.queryByRole("button", { name: "Invite Agent" })).toBeNull()
-    expect(screen.getByTestId("room-header-toolbar")).toHaveClass("grid-cols-4")
+    expect(screen.getByTestId("room-header-toolbar")).toHaveClass("grid-cols-3")
     expect(
       features.getByRole("button", { name: "Live Transcript" })
     ).toBeTruthy()
