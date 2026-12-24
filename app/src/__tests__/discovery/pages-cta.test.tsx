@@ -1,9 +1,10 @@
 import type { ReactElement } from "react"
 
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import DiscoveryFooter from "../../components/DiscoveryFooter"
+import { prepareFeedback } from "../../lib/feedback"
 import AgentTasksPage from "../../pages/agent-tasks"
 import AiAgentRoomPage from "../../pages/ai-agent-room"
 import DevelopersPage from "../../pages/developers"
@@ -148,10 +149,39 @@ describe("Room Apps discovery link", () => {
       "href",
       "https://github.com/i365dev/free4chat/issues"
     )
-    expect(screen.getByRole("link", { name: "Contact" })).toHaveAttribute(
-      "href",
-      "mailto:hello@free4.chat"
+    expect(screen.getByRole("button", { name: "Contact" })).toHaveAttribute(
+      "type",
+      "button"
     )
+  })
+
+  it("keeps the feedback recipient out of the footer and ignores synthetic clicks", () => {
+    const draft = prepareFeedback({ isTrusted: true }, false, {
+      surface: "discovery",
+      humanCount: 0,
+      width: 390,
+      height: 844,
+      userAgent: "test",
+    })!
+    const scheme = draft.uri.slice(0, draft.uri.indexOf(":") + 1)
+    const { container } = render(<DiscoveryFooter />)
+    expect(container.innerHTML).not.toContain(draft.address)
+    expect(container.innerHTML).not.toContain(scheme)
+    const descriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard")
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    })
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Contact" }))
+      expect(writeText).not.toHaveBeenCalled()
+      expect(screen.queryByRole("status")).not.toBeInTheDocument()
+      expect(container.innerHTML).not.toContain(draft.address)
+    } finally {
+      if (descriptor) Object.defineProperty(navigator, "clipboard", descriptor)
+      else Reflect.deleteProperty(navigator, "clipboard")
+    }
   })
 })
 

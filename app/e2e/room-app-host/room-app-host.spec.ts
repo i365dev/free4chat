@@ -721,6 +721,7 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
     const stageGrid = page.getByTestId("room-stage-participants")
     if (isTwoPaneRoom(page)) {
       await expect(page.getByTestId("room-header-toolbar")).toBeVisible()
+      await expect(page.getByTestId("room-report-issue")).toBeVisible()
       await expect(page.getByTestId("room-mobile-more-tools")).toHaveCount(0)
       await expect(stageIntro.locator("strong")).toHaveCount(0)
       expect((await stageIntro.boundingBox())?.height).toBeLessThanOrEqual(40)
@@ -904,6 +905,24 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
     await expect(page.getByTestId("interaction-tablist")).toBeVisible()
     await expectNoPageOverflow(page, "App visible")
 
+    if (profile === "chromium-desktop") {
+      await expect(page.getByTestId("room-report-issue")).toBeVisible()
+      const header = await page.locator("header.room-header").boundingBox()
+      expect(header!.height).toBeLessThanOrEqual(54)
+      expect(box!.y).toBeLessThanOrEqual(206.5)
+      expect(box!.height).toBeGreaterThanOrEqual(693)
+      const screenshot = testInfo.outputPath("feedback-desktop.png")
+      await page.screenshot({ path: screenshot })
+      await testInfo.attach("feedback-desktop", {
+        path: screenshot,
+        contentType: "image/png",
+      })
+      await testInfo.attach("feedback-desktop-geometry", {
+        body: JSON.stringify({ header, iframe: box }),
+        contentType: "application/json",
+      })
+    }
+
     // Normal Room layout: at md+ the Stage owns only its share of the content.
     await expectNormalStageLayout(page)
 
@@ -943,6 +962,29 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
     await more.click()
     const panel = page.getByTestId("room-mobile-more-tools-panel")
     await expect(panel).toContainText("#" + roomSlug)
+    const report = panel.getByTestId("room-report-issue")
+    await expect(report).toBeVisible()
+    await expectInsideViewport(page, report, "Report issue")
+    if (profile === "webkit-phone") {
+      expect(box!.y).toBeLessThanOrEqual(84)
+      const screenshot = testInfo.outputPath("feedback-phone.png")
+      await page.screenshot({ path: screenshot })
+      await testInfo.attach("feedback-phone", {
+        path: screenshot,
+        contentType: "image/png",
+      })
+      await testInfo.attach("feedback-phone-geometry", {
+        body: JSON.stringify({
+          header: await page.locator("header.room-header").boundingBox(),
+          iframe: box,
+        }),
+        contentType: "application/json",
+      })
+    }
+    // An untrusted programmatic click must not open a draft or change UI.
+    await report.dispatchEvent("click")
+    await expect(panel).toBeVisible()
+    await expect(page.getByText("Opening your email app")).toHaveCount(0)
     await expect(
       panel.getByRole("button", { name: "Live Transcript" })
     ).toBeVisible()

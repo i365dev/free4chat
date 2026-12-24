@@ -7572,7 +7572,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
     const features = within(screen.getByTestId("room-header-features"))
     expect(features.getByRole("button", { name: "Copy link" })).toBeTruthy()
     expect(features.queryByRole("button", { name: "Invite Agent" })).toBeNull()
-    expect(screen.getByTestId("room-header-toolbar")).toHaveClass("grid-cols-3")
+    expect(screen.getByTestId("room-header-toolbar")).toHaveClass("grid-cols-4")
     expect(
       features.getByRole("button", { name: "Live Transcript" })
     ).toBeTruthy()
