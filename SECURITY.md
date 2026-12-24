@@ -3,7 +3,7 @@
 ## Supported branch and reporting
 
 The supported production branch is `cf-sfu`. Report suspected vulnerabilities
-privately to [hello@free4.chat](mailto:hello@free4.chat), not in a public GitHub
+privately to [security@free4.chat](mailto:security@free4.chat), not in a public GitHub
 issue. Include the affected surface and version, the observed impact, and
 enough detail for the maintainers to investigate. Do not include credentials or
 other users' private data in your report.
@@ -11,7 +11,7 @@ other users' private data in your report.
 We appreciate coordinated disclosure and ask that you give us a chance to
 investigate and fix a reported issue before publishing details.
 
-Email **hello@free4.chat** privately with:
+Email **security@free4.chat** privately with:
 
 - A short description of the issue and its security impact.
 - Steps to reproduce or a minimal proof of concept.

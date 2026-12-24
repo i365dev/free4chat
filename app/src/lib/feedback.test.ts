@@ -39,6 +39,19 @@ describe("Room feedback", () => {
     expect(decodeFeedback(encoded, 7, 0)).toBe(fixture)
   })
 
+  test("discovery feedback does not pretend to have a room or participants", () => {
+    const draft = prepareFeedback({ isTrusted: true }, false, {
+      ...context,
+      app: undefined,
+      surface: "discovery",
+      humanCount: 0,
+    })!
+    const params = new URLSearchParams(draft.uri.split("?")[1])
+    expect(params.get("subject")).toBe("[Free4Chat Feedback] Website")
+    expect(params.get("body")).toContain("View: discovery")
+    expect(params.get("body")).toContain("Participants: Not in a room")
+  })
+
   test("rejects synthetic events and automated browsers", () => {
     expect(prepareFeedback({ isTrusted: false }, false, context)).toBeNull()
     expect(prepareFeedback({ isTrusted: true }, true, context)).toBeNull()

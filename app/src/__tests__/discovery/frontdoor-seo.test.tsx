@@ -344,7 +344,7 @@ describe("public verification and social assets", () => {
           return [line.slice(0, index).trim(), line.slice(index + 1).trim()]
         })
     )
-    expect(fields.get("Contact")).toBe("mailto:hello@free4.chat")
+    expect(fields.get("Contact")).toBe("mailto:security@free4.chat")
     expect(fields.get("Expires")).toMatch(
       /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/
     )
@@ -358,7 +358,7 @@ describe("public verification and social assets", () => {
 
   it("ships SECURITY.md with the private contact and in-scope boundaries", () => {
     const policy = readFileSync(join(ROOT, "../SECURITY.md"), "utf-8")
-    expect(policy).toContain("hello@free4.chat")
+    expect(policy).toContain("security@free4.chat")
     expect(policy).toContain("The supported production branch is `cf-sfu`.")
     expect(policy).toContain("Qedix by Qohere")
     expect(policy).toContain("085d8866")

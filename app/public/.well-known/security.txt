@@ -1,4 +1,4 @@
-Contact: mailto:hello@free4.chat
+Contact: mailto:security@free4.chat
 Expires: 2027-12-16T00:00:00.000Z
 Preferred-Languages: en, zh
 Canonical: https://www.free4.chat/.well-known/security.txt

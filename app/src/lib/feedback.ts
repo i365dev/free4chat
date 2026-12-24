@@ -4,7 +4,12 @@ const ENC_ADDR = [
 ] as const
 const ENC_SCHEME = [116, 201, 17, 61, 13, 78, 36] as const
 
-export type FeedbackSurface = "stage" | "stage-fullscreen" | "chat" | "lobby"
+export type FeedbackSurface =
+  | "stage"
+  | "stage-fullscreen"
+  | "chat"
+  | "lobby"
+  | "discovery"
 
 export interface FeedbackContext {
   app?: string
@@ -64,7 +69,10 @@ export function prepareFeedback(
   const address = decodeFeedback(ENC_ADDR, 7, 0)
   const scheme = decodeFeedback(ENC_SCHEME, 5, 3)
   const app = context.app || "none"
-  const subject = "[Free4Chat Feedback] " + (context.app || "Voice & Chat Room")
+  const subject =
+    "[Free4Chat Feedback] " +
+    (context.app ||
+      (context.surface === "discovery" ? "Website" : "Voice & Chat Room"))
   const body = [
     "What happened or what could work better:",
     "",
@@ -73,7 +81,12 @@ export function prepareFeedback(
     "Diagnostic context (no room link or personal content included):",
     "App: " + app,
     "View: " + context.surface,
-    "Participants: " + (context.humanCount <= 1 ? "1 (solo)" : "2+ (paired)"),
+    "Participants: " +
+      (context.surface === "discovery"
+        ? "Not in a room"
+        : context.humanCount <= 1
+        ? "1 (solo)"
+        : "2+ (paired)"),
     "Viewport: " + context.width + "x" + context.height,
     "Browser: " + coarseBrowser(context.userAgent),
   ].join("\n")

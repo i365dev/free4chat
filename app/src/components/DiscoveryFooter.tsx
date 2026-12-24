@@ -1,4 +1,8 @@
+import { useEffect, useRef, useState, type MouseEvent } from "react"
+
 import Link from "next/link"
+
+import { prepareFeedback } from "../lib/feedback"
 
 const GROUPS: Array<{
   heading: string
@@ -42,7 +46,6 @@ const GROUPS: Array<{
         href: "https://github.com/i365dev/free4chat/issues",
         label: "Report a bug",
       },
-      { href: "mailto:hello@free4.chat", label: "Contact" },
     ],
   },
 ]
@@ -52,6 +55,52 @@ const GROUPS: Array<{
  * homepage, and the docs. Intentionally compact — not a docs portal.
  */
 export default function DiscoveryFooter() {
+  const [feedbackStatus, setFeedbackStatus] = useState("")
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const attempt = useRef(0)
+  useEffect(
+    () => () => {
+      attempt.current++
+      clearTimeout(timer.current)
+    },
+    []
+  )
+  const contact = (event: MouseEvent<HTMLButtonElement>) => {
+    const draft = prepareFeedback(event.nativeEvent, navigator.webdriver, {
+      surface: "discovery",
+      humanCount: 0,
+      width: window.innerWidth,
+      height: window.innerHeight,
+      userAgent: navigator.userAgent,
+    })
+    if (!draft) return
+    const current = ++attempt.current
+    clearTimeout(timer.current)
+    setFeedbackStatus("Opening your email app")
+    try {
+      void navigator.clipboard
+        ?.writeText(draft.address)
+        .then(() => {
+          if (current === attempt.current) {
+            setFeedbackStatus(
+              "Opening your email app (address copied to clipboard)"
+            )
+          }
+        })
+        .catch(() => {})
+    } catch {
+      // Clipboard support is optional; keep the draft available.
+    }
+    try {
+      window.location.assign(draft.uri)
+    } catch {
+      setFeedbackStatus("Could not open your email app")
+    }
+    timer.current = setTimeout(() => {
+      attempt.current++
+      setFeedbackStatus("")
+    }, 3500)
+  }
   return (
     <nav
       aria-label="Learn more"
@@ -76,9 +125,29 @@ export default function DiscoveryFooter() {
                 </Link>
               </li>
             ))}
+            {group.heading === "Project" && (
+              <li>
+                <button
+                  type="button"
+                  className="text-left text-emerald-500 hover:text-emerald-200"
+                  onClick={contact}
+                >
+                  Contact
+                </button>
+              </li>
+            )}
           </ul>
         </div>
       ))}
+      {feedbackStatus && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed bottom-4 left-1/2 z-50 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded border border-gray-700 bg-gray-950 px-3 py-2 text-center text-sm text-gray-200 shadow-lg"
+        >
+          {feedbackStatus}
+        </div>
+      )}
     </nav>
   )
 }
