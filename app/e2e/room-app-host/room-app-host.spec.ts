@@ -721,7 +721,21 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
     const stageGrid = page.getByTestId("room-stage-participants")
     if (isTwoPaneRoom(page)) {
       await expect(page.getByTestId("room-header-toolbar")).toBeVisible()
-      await expect(page.getByTestId("room-report-issue")).toBeVisible()
+      const feedback = page.getByTestId("room-report-issue")
+      await expect(feedback).toBeVisible()
+      await expect(
+        page.getByTestId("room-header-toolbar").getByTestId("room-report-issue")
+      ).toHaveCount(0)
+      await feedback.dispatchEvent("click")
+      await expect(
+        page.getByRole("dialog", { name: "Send feedback" })
+      ).toHaveCount(0)
+      if (await page.evaluate(() => navigator.webdriver === true)) {
+        await feedback.click()
+        await expect(
+          page.getByRole("dialog", { name: "Send feedback" })
+        ).toHaveCount(0)
+      }
       await expect(page.getByTestId("room-mobile-more-tools")).toHaveCount(0)
       await expect(stageIntro.locator("strong")).toHaveCount(0)
       expect((await stageIntro.boundingBox())?.height).toBeLessThanOrEqual(40)
@@ -967,6 +981,8 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
     await expectInsideViewport(page, report, "Report issue")
     if (profile === "webkit-phone") {
       expect(box!.y).toBeLessThanOrEqual(84)
+      const header = await page.locator("header.room-header").boundingBox()
+      expect(header!.height).toBeLessThanOrEqual(45)
       const screenshot = testInfo.outputPath("feedback-phone.png")
       await page.screenshot({ path: screenshot })
       await testInfo.attach("feedback-phone", {
@@ -984,7 +1000,16 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
     // An untrusted programmatic click must not open a draft or change UI.
     await report.dispatchEvent("click")
     await expect(panel).toBeVisible()
-    await expect(page.getByText("Opening your email app")).toHaveCount(0)
+    await expect(
+      page.getByRole("dialog", { name: "Send feedback" })
+    ).toHaveCount(0)
+    if (await page.evaluate(() => navigator.webdriver === true)) {
+      await report.click()
+      await expect(
+        page.getByRole("dialog", { name: "Send feedback" })
+      ).toHaveCount(0)
+      await expect(panel).toBeVisible()
+    }
     await expect(
       panel.getByRole("button", { name: "Live Transcript" })
     ).toBeVisible()

@@ -1,10 +1,17 @@
 import type { ReactElement } from "react"
 
-import { fireEvent, render, screen } from "@testing-library/react"
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import DiscoveryFooter from "../../components/DiscoveryFooter"
 import { prepareFeedback } from "../../lib/feedback"
+import * as feedback from "../../lib/feedback"
 import AgentTasksPage from "../../pages/agent-tasks"
 import AiAgentRoomPage from "../../pages/ai-agent-room"
 import DevelopersPage from "../../pages/developers"
@@ -176,9 +183,68 @@ describe("Room Apps discovery link", () => {
     try {
       fireEvent.click(screen.getByRole("button", { name: "Contact" }))
       expect(writeText).not.toHaveBeenCalled()
-      expect(screen.queryByRole("status")).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("dialog", { name: "Send feedback" })
+      ).not.toBeInTheDocument()
       expect(container.innerHTML).not.toContain(draft.address)
     } finally {
+      if (descriptor) Object.defineProperty(navigator, "clipboard", descriptor)
+      else Reflect.deleteProperty(navigator, "clipboard")
+    }
+  })
+  it("reveals the draft only after a permitted gesture, with explicit email and copy actions", async () => {
+    const actual = feedback.prepareFeedback
+    const spy = vi
+      .spyOn(feedback, "prepareFeedback")
+      .mockImplementation((_gesture, _webdriver, context) =>
+        actual({ isTrusted: true }, false, context)
+      )
+    const descriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard")
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    })
+    try {
+      render(<DiscoveryFooter />)
+      const contact = screen.getByRole("button", { name: "Contact" })
+      fireEvent.click(contact)
+      const dialog = screen.getByRole("dialog", { name: "Send feedback" })
+      expect(dialog).toHaveTextContent(
+        "No room link, nickname, or chat messages are included."
+      )
+      const draft = spy.mock.results[0].value!
+      expect(dialog).toHaveTextContent(draft.address)
+      expect(writeText).not.toHaveBeenCalled()
+      expect(
+        within(dialog).getByRole("button", { name: "Open Email App" })
+      ).toBeVisible()
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Copy email" })
+      )
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(draft.address))
+      expect(
+        await within(dialog).findByRole("button", { name: "Copied ✓" })
+      ).toBeVisible()
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Copy report template" })
+      )
+      await waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith(draft.template)
+      )
+      expect(
+        await within(dialog).findByRole("button", { name: "Copied template ✓" })
+      ).toBeVisible()
+      fireEvent.keyDown(
+        within(dialog).getByRole("button", { name: "Close feedback" }),
+        { key: "Escape" }
+      )
+      expect(
+        screen.queryByRole("dialog", { name: "Send feedback" })
+      ).not.toBeInTheDocument()
+      expect(contact).toHaveFocus()
+    } finally {
+      spy.mockRestore()
       if (descriptor) Object.defineProperty(navigator, "clipboard", descriptor)
       else Reflect.deleteProperty(navigator, "clipboard")
     }

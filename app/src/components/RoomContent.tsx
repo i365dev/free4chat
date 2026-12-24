@@ -14,6 +14,7 @@ import {
 
 import AgentInviteControl from "./AgentInviteControl"
 import AudioVisualizer from "./AudioVisualizer"
+import FeedbackDialog from "./FeedbackDialog"
 import { LiveTranscriptControl, LiveTranscriptSegments } from "./LiveTranscript"
 import RoomAppHost, { InviteQrCode } from "./RoomAppHost"
 import RoomAppLauncher from "./RoomAppLauncher"
@@ -85,7 +86,11 @@ import {
 import { initialTaskAgentParticipantId } from "../do/taskScope"
 import { useSfuChatRoom, type RoomMicState } from "../hooks/useSfuChatRoom"
 import { useTurnstile } from "../hooks/useTurnstile"
-import { prepareFeedback, type FeedbackSurface } from "../lib/feedback"
+import {
+  prepareFeedback,
+  type FeedbackDraft,
+  type FeedbackSurface,
+} from "../lib/feedback"
 import type { TaskExecutionProjection } from "../room/types"
 
 function taskSessionConfigLabel(
@@ -388,18 +393,8 @@ export default function RoomContent({
   const [nicknameEditorOpen, setNicknameEditorOpen] = useState(false)
   const [nicknameDraft, setNicknameDraft] = useState(nickName)
   const [mobilePanel, setMobilePanel] = useState<"invite" | "more" | null>(null)
-  const [feedbackStatus, setFeedbackStatus] = useState("")
-  const feedbackTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined
-  )
-  const feedbackAttempt = useRef(0)
-  useEffect(
-    () => () => {
-      feedbackAttempt.current++
-      clearTimeout(feedbackTimer.current)
-    },
-    []
-  )
+  const [feedbackDraft, setFeedbackDraft] = useState<FeedbackDraft | null>(null)
+  const feedbackTrigger = useRef<HTMLButtonElement | null>(null)
   const [slowVerification, setSlowVerification] = useState(false)
   const [slowVerificationAttempt, setSlowVerificationAttempt] = useState(0)
   const [peerRoomAppPrompt, setPeerRoomAppPrompt] = useState<{
@@ -463,6 +458,7 @@ export default function RoomContent({
   // Core's Stage/Chat split breakpoint, also used to size the inline recent set
   // and to decide between the desktop popover and the phone-fitted launcher.
   const [isMd, setIsMd] = useState(false)
+  const [isLg, setIsLg] = useState(false)
   const [loadedRoomAppCatalog, setLoadedRoomAppCatalog] = useState(() => {
     const cached = currentRoomAppCatalog()
     return cached.length > 0 ? cached : null
@@ -2269,6 +2265,7 @@ export default function RoomContent({
     const check = () => {
       const nextIsMd = window.innerWidth >= 768
       setIsMd(nextIsMd)
+      setIsLg(window.innerWidth >= 1024)
       if (!mobileSurfaceInitialized.current) {
         mobileSurfaceInitialized.current = true
         // A direct Room App is an explicit visual-entry intent, and ordinary
@@ -3109,44 +3106,31 @@ export default function RoomContent({
     })
     if (!draft) return
     trackAnalyticsEvent("FeedbackClicked", { app: app ?? "none", surface })
-    const attempt = ++feedbackAttempt.current
-    clearTimeout(feedbackTimer.current)
-    setFeedbackStatus("Opening your email app")
+    feedbackTrigger.current = !isMd ? panelTrigger.current : event.currentTarget
     setMobilePanel(null)
-    // Keep both operations within the same gesture. Do not await the
-    // clipboard before navigation: that can consume mobile user activation.
-    try {
-      void navigator.clipboard
-        ?.writeText(draft.address)
-        .then(() => {
-          if (feedbackAttempt.current === attempt) {
-            setFeedbackStatus(
-              "Opening your email app (address copied to clipboard)"
-            )
-          }
-        })
-        .catch(() => {})
-    } catch {
-      // An unavailable clipboard must not prevent opening the draft.
-    }
-    try {
-      window.location.assign(draft.uri)
-    } catch {
-      setFeedbackStatus("Could not open your email app")
-    }
-    feedbackTimer.current = setTimeout(() => {
-      feedbackAttempt.current++
-      setFeedbackStatus("")
-    }, 3500)
+    setFeedbackDraft(draft)
   }
-  const feedbackButton = (
+  const feedbackButton = (mobile: boolean) => (
     <button
       type="button"
       data-testid="room-report-issue"
+      aria-label="Feedback and bug report"
+      aria-haspopup="dialog"
+      title="Feedback / Report issue"
       onClick={reportIssue}
-      className="flex min-w-0 items-center justify-center rounded-md border border-gray-700 bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700"
+      className={
+        mobile
+          ? "flex min-h-9 items-center gap-2 rounded px-2 text-left text-xs text-gray-400 hover:bg-gray-800/70 hover:text-gray-200"
+          : "flex h-7 w-7 shrink-0 items-center justify-center rounded text-gray-400 hover:bg-gray-800/70 hover:text-gray-200"
+      }
     >
-      Report issue
+      <span
+        aria-hidden="true"
+        className="flex h-4 w-4 items-center justify-center rounded-full border border-current text-xs font-semibold"
+      >
+        ?
+      </span>
+      {mobile && "Feedback / Report an issue"}
     </button>
   )
   const mobileButton =
@@ -3497,18 +3481,21 @@ export default function RoomContent({
               •••
             </button>
           ) : (
-            <button
-              type="button"
-              onClick={() => {
-                leaveRoom()
-                router.push("/")
-              }}
-              className={`room-header-leave ${
-                mobileSheetVisible ? "inline-flex" : "hidden"
-              } shrink-0 rounded-md border border-gray-700 bg-gray-800 px-3 py-1 text-xs text-gray-300 hover:bg-gray-700 lg:hidden`}
-            >
-              Leave
-            </button>
+            <div className="flex shrink-0 items-center gap-1 lg:hidden">
+              {!isLg && feedbackButton(false)}
+              <button
+                type="button"
+                onClick={() => {
+                  leaveRoom()
+                  router.push("/")
+                }}
+                className={`room-header-leave ${
+                  mobileSheetVisible ? "inline-flex" : "hidden"
+                } shrink-0 rounded-md border border-gray-700 bg-gray-800 px-3 py-1 text-xs text-gray-300 hover:bg-gray-700 lg:hidden`}
+              >
+                Leave
+              </button>
+            </div>
           )}
         </div>
         {!isMd ? (
@@ -3585,14 +3572,12 @@ export default function RoomContent({
                           Leave Room
                         </button>
                       </div>
-                      <div className="room-header-toolbar">
-                        {feedbackButton}
-                      </div>
                       {hasAgentContext && (
                         <div className="room-header-toolbar">
                           {agentInviteControl}
                         </div>
                       )}
+                      {feedbackButton(true)}
                     </div>
                   )}
                 </div>
@@ -3609,7 +3594,7 @@ export default function RoomContent({
             <div
               data-testid="room-header-toolbar"
               className={`room-header-toolbar hidden gap-1 md:grid lg:flex lg:items-center ${
-                hasAgentContext ? "grid-cols-5" : "grid-cols-4"
+                hasAgentContext ? "grid-cols-4" : "grid-cols-3"
               }`}
             >
               <button
@@ -3637,7 +3622,6 @@ export default function RoomContent({
                 </span>
               </button>
               {hasAgentContext && agentInviteControl}
-              {feedbackButton}
               {liveTranscriptControl}
               {/* #402: voice is opt-in and Room-owned — the canonical mic
                 control lives in persistent Room chrome, never on a Stage
@@ -3651,27 +3635,28 @@ export default function RoomContent({
                 />
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                leaveRoom()
-                router.push("/")
-              }}
-              className="room-header-leave hidden shrink-0 rounded-md border border-gray-700 bg-gray-800 px-3 py-1 text-xs text-gray-300 hover:bg-gray-700 lg:inline-flex"
-            >
-              Leave
-            </button>
+            <div className="hidden shrink-0 items-center gap-1 lg:flex">
+              {isLg && feedbackButton(false)}
+              <button
+                type="button"
+                onClick={() => {
+                  leaveRoom()
+                  router.push("/")
+                }}
+                className="room-header-leave hidden shrink-0 rounded-md border border-gray-700 bg-gray-800 px-3 py-1 text-xs text-gray-300 hover:bg-gray-700 lg:inline-flex"
+              >
+                Leave
+              </button>
+            </div>
           </div>
         )}
       </header>
-      {feedbackStatus && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="pointer-events-none fixed bottom-4 left-1/2 z-50 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded border border-gray-700 bg-gray-950 px-3 py-2 text-center text-sm text-gray-200 shadow-lg"
-        >
-          {feedbackStatus}
-        </div>
+      {feedbackDraft && (
+        <FeedbackDialog
+          draft={feedbackDraft}
+          restoreFocusTo={feedbackTrigger.current}
+          onClose={() => setFeedbackDraft(null)}
+        />
       )}
 
       {error !== "" && connectionStatus !== "verification_failed" && (
