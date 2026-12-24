@@ -85,6 +85,7 @@ import {
 import { initialTaskAgentParticipantId } from "../do/taskScope"
 import { useSfuChatRoom, type RoomMicState } from "../hooks/useSfuChatRoom"
 import { useTurnstile } from "../hooks/useTurnstile"
+import { prepareFeedback, type FeedbackSurface } from "../lib/feedback"
 import type { TaskExecutionProjection } from "../room/types"
 
 function taskSessionConfigLabel(
@@ -387,6 +388,18 @@ export default function RoomContent({
   const [nicknameEditorOpen, setNicknameEditorOpen] = useState(false)
   const [nicknameDraft, setNicknameDraft] = useState(nickName)
   const [mobilePanel, setMobilePanel] = useState<"invite" | "more" | null>(null)
+  const [feedbackStatus, setFeedbackStatus] = useState("")
+  const feedbackTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined
+  )
+  const feedbackAttempt = useRef(0)
+  useEffect(
+    () => () => {
+      feedbackAttempt.current++
+      clearTimeout(feedbackTimer.current)
+    },
+    []
+  )
   const [slowVerification, setSlowVerification] = useState(false)
   const [slowVerificationAttempt, setSlowVerificationAttempt] = useState(0)
   const [peerRoomAppPrompt, setPeerRoomAppPrompt] = useState<{
@@ -3075,6 +3088,67 @@ export default function RoomContent({
       if ((error as Error)?.name !== "AbortError") await copyRoomLink()
     }
   }
+  const reportIssue = (event: React.MouseEvent<HTMLButtonElement>) => {
+    const surface: FeedbackSurface = isStageAppFullscreen
+      ? "stage-fullscreen"
+      : !isMd && !mobileSheetVisible
+      ? "chat"
+      : stageAppVisible
+      ? "stage"
+      : "lobby"
+    // Curated catalog IDs are public. Generated app IDs and labels may
+    // contain Room-specific information, so they are never included.
+    const app = productionAppId ?? undefined
+    const draft = prepareFeedback(event.nativeEvent, navigator.webdriver, {
+      app,
+      surface,
+      humanCount: humanParticipantCount,
+      width: window.innerWidth,
+      height: window.innerHeight,
+      userAgent: navigator.userAgent,
+    })
+    if (!draft) return
+    trackAnalyticsEvent("FeedbackClicked", { app: app ?? "none", surface })
+    const attempt = ++feedbackAttempt.current
+    clearTimeout(feedbackTimer.current)
+    setFeedbackStatus("Opening your email app")
+    setMobilePanel(null)
+    // Keep both operations within the same gesture. Do not await the
+    // clipboard before navigation: that can consume mobile user activation.
+    try {
+      void navigator.clipboard
+        ?.writeText(draft.address)
+        .then(() => {
+          if (feedbackAttempt.current === attempt) {
+            setFeedbackStatus(
+              "Opening your email app (address copied to clipboard)"
+            )
+          }
+        })
+        .catch(() => {})
+    } catch {
+      // An unavailable clipboard must not prevent opening the draft.
+    }
+    try {
+      window.location.assign(draft.uri)
+    } catch {
+      setFeedbackStatus("Could not open your email app")
+    }
+    feedbackTimer.current = setTimeout(() => {
+      feedbackAttempt.current++
+      setFeedbackStatus("")
+    }, 3500)
+  }
+  const feedbackButton = (
+    <button
+      type="button"
+      data-testid="room-report-issue"
+      onClick={reportIssue}
+      className="flex min-w-0 items-center justify-center rounded-md border border-gray-700 bg-gray-800 px-2 py-1 text-xs text-gray-300 hover:bg-gray-700"
+    >
+      Report issue
+    </button>
+  )
   const mobileButton =
     "shrink-0 rounded-md border border-gray-700 bg-gray-800 px-2 text-xs text-gray-200"
   const togglePanel = (
@@ -3511,6 +3585,9 @@ export default function RoomContent({
                           Leave Room
                         </button>
                       </div>
+                      <div className="room-header-toolbar">
+                        {feedbackButton}
+                      </div>
                       {hasAgentContext && (
                         <div className="room-header-toolbar">
                           {agentInviteControl}
@@ -3532,7 +3609,7 @@ export default function RoomContent({
             <div
               data-testid="room-header-toolbar"
               className={`room-header-toolbar hidden gap-1 md:grid lg:flex lg:items-center ${
-                hasAgentContext ? "grid-cols-4" : "grid-cols-3"
+                hasAgentContext ? "grid-cols-5" : "grid-cols-4"
               }`}
             >
               <button
@@ -3560,6 +3637,7 @@ export default function RoomContent({
                 </span>
               </button>
               {hasAgentContext && agentInviteControl}
+              {feedbackButton}
               {liveTranscriptControl}
               {/* #402: voice is opt-in and Room-owned — the canonical mic
                 control lives in persistent Room chrome, never on a Stage
@@ -3586,6 +3664,15 @@ export default function RoomContent({
           </div>
         )}
       </header>
+      {feedbackStatus && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed bottom-4 left-1/2 z-50 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded border border-gray-700 bg-gray-950 px-3 py-2 text-center text-sm text-gray-200 shadow-lg"
+        >
+          {feedbackStatus}
+        </div>
+      )}
 
       {error !== "" && connectionStatus !== "verification_failed" && (
         <div
