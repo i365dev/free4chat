@@ -7,8 +7,8 @@
 // run-local-worker.mjs).
 //
 // This stub keeps the SAME worker name, the SAME fixed catalog URL and the SAME
-// bounded v1 schema Core validates in production. It serves one Core-owned
-// fixture App and nothing else: no fallback catalog, no production behaviour,
+// bounded v1 schema Core validates in production. It serves only Core-owned
+// synthetic fixture Apps: no fallback catalog, no production behaviour,
 // no external network.
 import { fixtureRoomAppCatalogJson } from "../fixtures/room-app-fixture"
 

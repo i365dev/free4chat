@@ -10,33 +10,18 @@
  * loader, schema validation, trusted-origin allow-list, iframe sandbox,
  * bootstrap handshake and MessagePort host bridge.
  */
-export const FIXTURE_ROOM_APP_ID = "core-fixture-app"
-export const FIXTURE_ROOM_APP_LABEL = "Core Fixture App"
+// Exercise the real catalog limit without depending on any production App.
+const capacityIds = Array.from(
+  { length: 100 },
+  (_, index) => `app-${String(index + 1).padStart(3, "0")}`
+)
+const capacityLabels = capacityIds.map((id) => `Fixture App ${id.slice(4)}`)
+
+export const FIXTURE_ROOM_APP_ID = capacityIds[0]
+export const FIXTURE_ROOM_APP_LABEL = capacityLabels[0]
 export const FIXTURE_ROOM_APP_PATH = `/${FIXTURE_ROOM_APP_ID}`
-
-/**
- * #98: the launcher only has something to prove when the catalog is bigger than
- * the inline strip. These extra entries are ordinary ACTIVE catalog rows (the
- * same bounded v1 shape, served at the same trusted origin); they all resolve to
- * the same boring fixture document, because none of them is launched. Their only
- * job is to make "every promoted App is discoverable through the launcher" a
- * real assertion instead of a one-row tautology.
- */
-export const FIXTURE_ROOM_APP_EXTRA_IDS = [
-  "fixture-second-app",
-  "fixture-third-app",
-  "fixture-fourth-app",
-  "fixture-fifth-app",
-  ...Array.from({ length: 8 }, (_, index) => `fixture-extra-${index + 1}`),
-] as const
-
-export const FIXTURE_ROOM_APP_EXTRA_LABELS = [
-  "Fixture Second App",
-  "Fixture Third App",
-  "Fixture Fourth App",
-  "Fixture Fifth App",
-  ...Array.from({ length: 8 }, (_, index) => `Fixture Extra ${index + 1}`),
-]
+export const FIXTURE_ROOM_APP_EXTRA_IDS = capacityIds.slice(1)
+export const FIXTURE_ROOM_APP_EXTRA_LABELS = capacityLabels.slice(1)
 
 export const FIXTURE_ROOM_APP_PATHS = [
   FIXTURE_ROOM_APP_PATH,

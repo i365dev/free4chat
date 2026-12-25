@@ -12,6 +12,7 @@ import {
   FIXTURE_ROOM_APP_EXTRA_IDS,
   FIXTURE_ROOM_APP_EXTRA_LABELS,
   FIXTURE_ROOM_APP_ID,
+  FIXTURE_ROOM_APP_LABEL,
   FIXTURE_ROOM_APP_ORIGIN,
   FIXTURE_ROOM_APP_PATHS,
   fixtureRoomAppCatalogJson,
@@ -904,8 +905,9 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
       "ready"
     )
     if (isTwoPaneRoom(page))
-      await expect(host(page).getByText("Core Fixture App")).toBeVisible()
-    else await expect(stageAppButton(page)).toContainText("Core Fixture App")
+      await expect(host(page).getByText(FIXTURE_ROOM_APP_LABEL)).toBeVisible()
+    else
+      await expect(stageAppButton(page)).toContainText(FIXTURE_ROOM_APP_LABEL)
   })
 
   await test.step("the App iframe has sensible geometry and the Room shell survives", async () => {
@@ -1196,14 +1198,17 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
     // The whole supplied catalog stays reachable — not just the Apps this Room
     // happened to open — with the canonical catalog labels.
     await expect(launcherAppButton(page)).toBeVisible()
-    for (const [index, id] of FIXTURE_ROOM_APP_EXTRA_IDS.entries()) {
-      const row = page.getByTestId(`launcher-app-${id}`)
-      await expect(row).toBeVisible()
-      await expect(row).toContainText(FIXTURE_ROOM_APP_EXTRA_LABELS[index])
-    }
-    await expect(launcher(page).getByRole("menuitem")).toHaveCount(
-      FIXTURE_ROOM_APP_EXTRA_IDS.length + 1
+    const rows = launcher(page).getByRole("menuitem")
+    await expect(rows).toHaveCount(FIXTURE_ROOM_APP_EXTRA_IDS.length + 1)
+    const listedApps = await rows.evaluateAll((items) =>
+      items.map((item) => [item.getAttribute("data-testid"), item.textContent])
     )
+    for (const [index, id] of FIXTURE_ROOM_APP_EXTRA_IDS.entries()) {
+      expect(listedApps).toContainEqual([
+        `launcher-app-${id}`,
+        expect.stringContaining(FIXTURE_ROOM_APP_EXTRA_LABELS[index]),
+      ])
+    }
 
     // The search box really filters the catalog, and says so when nothing
     // matches instead of rendering an empty box.
@@ -1295,7 +1300,7 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
   })
 })
 
-test("launcher filtering preserves the active Stage geometry and iframe", async ({
+test("100-App launcher search preserves the active Stage geometry and iframe", async ({
   page,
 }, testInfo) => {
   const profile = testInfo.project.name
@@ -1325,24 +1330,66 @@ test("launcher filtering preserves the active Stage geometry and iframe", async 
     contentType: "application/json",
   })
   console.log("LAUNCHER_GEOMETRY", profile, JSON.stringify({ iframe, header }))
-  await launcherEntry(page).click()
-  await expect(launcher(page)).toBeVisible()
+  const expectOriginalStage = async () => {
+    expect(await appIframe(page).boundingBox()).toEqual(iframe)
+    expect(await page.locator("header.room-header").boundingBox()).toEqual(
+      header
+    )
+    expect(await iframeIdentityStatus(page)).toBe("before-launcher")
+    await expectNoPageOverflow(page, "100-App launcher filtering")
+  }
+  const last = "app-100"
+  const openLauncher = async () => {
+    await launcherEntry(page).click()
+    await expect(launcher(page)).toBeVisible()
+    await expect(launcher(page).getByRole("menuitem")).toHaveCount(100)
+    await expectOriginalStage()
+  }
+  await openLauncher()
   const search = page.getByTestId("room-app-launcher-search")
+  const target = page.getByTestId(`launcher-app-${last}`)
+  await search.fill("FIXTURE APP 100")
+  await expect(launcher(page).getByRole("menuitem")).toHaveCount(1)
+  await expect(target).toContainText("Fixture App 100")
+  await expectOriginalStage()
+  await search.fill("APP-100")
+  await expect(launcher(page).getByRole("menuitem")).toHaveCount(1)
+  await expect(target).toBeVisible()
+  await expectOriginalStage()
   await search.fill("no such Room App")
   await expect(
     page.getByText("No matching apps", { exact: true })
   ).toBeVisible()
-  expect(await appIframe(page).boundingBox()).toEqual(iframe)
-  expect(await page.locator("header.room-header").boundingBox()).toEqual(header)
+  await expectOriginalStage()
+  await page.getByRole("button", { name: "Clear search" }).click()
+  await expect(search).toHaveValue("")
+  await expect(launcher(page).getByRole("menuitem")).toHaveCount(100)
+  await expectOriginalStage()
+  await search.fill("app-100")
   await search.press("Escape")
   await expect(search).toHaveValue("")
   await expect(launcher(page)).toBeVisible()
-  await expectNoPageOverflow(page, "launcher filtering")
+  await expectOriginalStage()
   await search.press("Escape")
   await expect(launcher(page)).toHaveCount(0)
-  expect(await appIframe(page).boundingBox()).toEqual(iframe)
-  expect(await page.locator("header.room-header").boundingBox()).toEqual(header)
-  expect(await iframeIdentityStatus(page)).toBe("before-launcher")
+  await expectOriginalStage()
+
+  // The final catalog row is not merely rendered: it can be mounted through
+  // the authority's real lookup and sandbox handshake on both viewports.
+  await openLauncher()
+  await search.fill(last)
+  await expect(target).toContainText("Fixture App 100")
+  await expectOriginalStage()
+  await target.click()
+  const selected = page.getByTestId(`room-app-slot-${last}`)
+  await expectReady(page, selected)
+  await expect(launcher(page)).toHaveCount(0)
+  await expectInsideViewport(
+    page,
+    selected.getByTestId("room-app-iframe"),
+    last
+  )
+  await expectNoPageOverflow(page, "last catalog App mounted")
 })
 
 test("direct entry and launcher switches report the visible curated App", async ({

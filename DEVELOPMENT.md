@@ -95,7 +95,10 @@ the bounded read-only CUPS proof Adapter is documented in
 
 Deploy through CI (`CI / Deploy`), not locally. The production Worker is
 `free4chat-realtime`; its routes are managed in Cloudflare and not rewritten by
-CI. Worker runtime secrets live in Cloudflare, not git
+CI. Deployments require the Room App host matrix and other Core checks.
+A manual `CI / Deploy` run is verify-only unless its `deploy` input is
+explicitly selected on `cf-sfu`; test-only pushes do not deploy the Worker.
+Worker runtime secrets live in Cloudflare, not git
 (`npx wrangler secret put SFU_APP_SECRET` / `TURNSTILE_SECRET_KEY` from `app/`).
 
 `TURNSTILE_SECRET_KEY` is required in production: with it missing, fresh Human

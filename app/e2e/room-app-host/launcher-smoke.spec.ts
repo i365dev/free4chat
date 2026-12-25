@@ -174,7 +174,7 @@ test("launcher smoke: desktop and ~390px", async ({ page }) => {
     const search = page.getByTestId("room-app-launcher-search")
     await search.fill("third")
     await expect(
-      page.getByTestId("launcher-app-fixture-third-app")
+      page.getByTestId(`launcher-app-${FIXTURE_ROOM_APP_EXTRA_IDS[1]}`)
     ).toBeVisible()
     await page.screenshot({
       path: `${ARTIFACT_DIR}/03-desktop-search.png`,
@@ -268,7 +268,7 @@ test("launcher smoke: desktop and ~390px", async ({ page }) => {
     await phone.getByTestId("stage-apps-launcher").click()
     await expect(phone.getByTestId("room-app-launcher")).toBeVisible()
     await expect(
-      phone.getByTestId("launcher-app-fixture-fifth-app")
+      phone.getByTestId(`launcher-app-${FIXTURE_ROOM_APP_EXTRA_IDS[3]}`)
     ).toBeVisible()
     await phone.screenshot({
       path: `${ARTIFACT_DIR}/08-phone-launcher.png`,
@@ -290,7 +290,7 @@ test("launcher smoke: desktop and ~390px", async ({ page }) => {
 
     // Open two more Apps: a phone must still show exactly ONE App shortcut
     // next to `Apps…`, never [current][recent][Apps…].
-    for (const appId of ["fixture-second-app", "fixture-third-app"] as const) {
+    for (const appId of FIXTURE_ROOM_APP_EXTRA_IDS.slice(0, 2)) {
       await phone.getByTestId("stage-apps-launcher").click()
       await phone.getByTestId(`launcher-app-${appId}`).click()
       // Earlier Apps stay resident (hidden) in their own slots, so the visible
@@ -302,7 +302,9 @@ test("launcher smoke: desktop and ~390px", async ({ page }) => {
     const phoneLayout = await reportLayout(phone, "phone-three-apps-open")
     expect(phoneLayout.strip!.rows).toBe(1)
     expect(phoneLayout.inlineChips).toHaveLength(1)
-    expect(phoneLayout.inlineChips[0]).toBe("stage-app-fixture-third-app")
+    expect(phoneLayout.inlineChips[0]).toBe(
+      `stage-app-${FIXTURE_ROOM_APP_EXTRA_IDS[1]}`
+    )
     expect(phoneLayout.pageOverflow).toBeLessThanOrEqual(0)
     await phone.screenshot({
       path: `${ARTIFACT_DIR}/11-phone-one-shortcut.png`,
