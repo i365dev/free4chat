@@ -1309,6 +1309,11 @@ test("launcher filtering preserves the active Stage geometry and iframe", async 
     )}&app=${FIXTURE_ROOM_APP_ID}`
   )
   await expectReady(page)
+  // App readiness can precede Room connection. Exclude the temporary
+  // verification/connecting bar from the connected Stage baseline.
+  await expect(page.getByTestId("room-optimistic-app-bar")).toHaveClass(
+    "contents"
+  )
   await expectAppFillsStage(page, "before opening the launcher")
   await pinIframeIdentity(page, "before-launcher")
   const iframe = await appIframe(page).boundingBox()
