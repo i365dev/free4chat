@@ -7,6 +7,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT="$SCRIPT_DIR/check-deploy-freshness.sh"
+RELEVANCE="$SCRIPT_DIR/check-deploy-relevance.sh"
 FAIL=0
 
 # Emits results as it goes; caller checks $FAIL at the end. Every temp repo
@@ -38,24 +39,25 @@ new_repo() {
 
 commit_change() {
   local dir="$1" file="$2" message="$3"
-  echo "changed $(date +%s%N)" > "$dir/$file"
+  mkdir -p "$(dirname "$dir/$file")"
+  echo "changed $message" > "$dir/$file"
   git -C "$dir" add -A
   git -C "$dir" commit -qm "$message"
   git -C "$dir" rev-parse HEAD
 }
 
-# --- Scenario 1: A app change; B docs-only after it => A deploys ---
+# --- Scenario 1: A app change; B README-only after it => A deploys ---
 repo="$(new_repo)"
 A="$(commit_change "$repo" app/index.js "A: app change")"
-B="$(commit_change "$repo" README.md "B: docs-only")"
+B="$(commit_change "$repo" README.md "B: README-only")"
 result="$(cd "$repo" && bash "$SCRIPT" "$A" "$B")"
-check "A app-only, B docs-only after => A deploys" "stale=false" "$result"
+check "A app-only, B README-only after => A deploys" "stale=false" "$result"
 rm -rf "$repo"
 
-# --- Scenario 2: A app change; B docs-only; C app change => A skips, C deploys ---
+# --- Scenario 2: A app change; B README-only; C app change => A skips, C deploys ---
 repo="$(new_repo)"
 A="$(commit_change "$repo" app/index.js "A: app change")"
-B="$(commit_change "$repo" README.md "B: docs-only")"
+B="$(commit_change "$repo" README.md "B: README-only")"
 C="$(commit_change "$repo" app/index.js "C: app change")"
 result_a="$(cd "$repo" && bash "$SCRIPT" "$A" "$C")"
 check "A skips once C (app change) lands" "stale=true" "$result_a"
@@ -69,6 +71,26 @@ A="$(commit_change "$repo" app/index.js "A: app change")"
 B="$(commit_change "$repo" .github/workflows/deploy-web.yml "B: workflow change")"
 result="$(cd "$repo" && bash "$SCRIPT" "$A" "$B")"
 check "A skips once B changes deploy-web.yml (B's own run deploys)" "stale=true" "$result"
+rm -rf "$repo"
+
+# --- Pure tests still verify, but neither trigger nor invalidate a deployment. ---
+repo="$(new_repo)"
+A="$(commit_change "$repo" app/index.js "A: production input")"
+B="$(commit_change "$repo" app/e2e/room.spec.ts "B: E2E-only")"
+C="$(commit_change "$repo" app/src/common/protocol.test.ts "C: unit-test-only")"
+D="$(commit_change "$repo" app/src/root.test.ts "D: root unit-test-only")"
+check "E2E-only push is verify-only" "deploy=false" "$(cd "$repo" && bash "$RELEVANCE" "$A" "$B")"
+check "nested unit-test-only push is verify-only" "deploy=false" "$(cd "$repo" && bash "$RELEVANCE" "$B" "$C")"
+check "root unit-test-only push is verify-only" "deploy=false" "$(cd "$repo" && bash "$RELEVANCE" "$C" "$D")"
+check "test-only pushes do not stale a pending production build" "stale=false" "$(cd "$repo" && bash "$SCRIPT" "$A" "$D")"
+E="$(commit_change "$repo" docs/en/guide.md "E: docs-only")"
+check "docs-only push requires deployment" "deploy=true" "$(cd "$repo" && bash "$RELEVANCE" "$D" "$E")"
+check "docs-only push stales an older production build" "stale=true" "$(cd "$repo" && bash "$SCRIPT" "$A" "$E")"
+F="$(commit_change "$repo" app/e2e/room.spec.ts "F: another E2E change")"
+G="$(commit_change "$repo" app/src/common/protocol.ts "G: production code")"
+check "mixed test and production input push requires deployment" "deploy=true" "$(cd "$repo" && bash "$RELEVANCE" "$E" "$G")"
+check "mixed push stales old build" "stale=true" "$(cd "$repo" && bash "$SCRIPT" "$E" "$G")"
+check "latest production build remains fresh" "stale=false" "$(cd "$repo" && bash "$SCRIPT" "$G" "$G")"
 rm -rf "$repo"
 
 # --- Scenario 4: freshness lookup fails => must fail loudly, not print stale=true and succeed ---

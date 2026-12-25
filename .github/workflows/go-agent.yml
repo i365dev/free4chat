@@ -1,6 +1,7 @@
 name: Agent Runtime (Go)
 
 on:
+  workflow_dispatch:
   push:
     paths:
       - "agent/**"

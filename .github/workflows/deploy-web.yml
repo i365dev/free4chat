@@ -2,18 +2,67 @@ name: CI / Deploy
 
 on:
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Deploy the verified cf-sfu revision"
+        type: boolean
+        default: false
   push:
+    branches:
+      - cf-sfu
     paths:
       - "app/**"
       - "docs/**"
       - ".github/workflows/deploy-web.yml"
+      - ".github/workflows/room-app-host-compat.yml"
+      - ".github/scripts/check-deploy-*.sh"
+      - ".github/workflows/pr-autofix.yml"
+      - ".github/scripts/dispatch-autofix-checks*.sh"
   pull_request:
     paths:
       - "app/**"
       - "docs/**"
       - ".github/workflows/deploy-web.yml"
+      - ".github/workflows/room-app-host-compat.yml"
+      - ".github/scripts/check-deploy-*.sh"
+      - ".github/workflows/pr-autofix.yml"
+      - ".github/scripts/dispatch-autofix-checks*.sh"
 
 jobs:
+  classify:
+    name: Deployment path contract
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      deploy: ${{ steps.relevance.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Test deployment path and freshness contracts
+        run: bash .github/scripts/check-deploy-freshness.test.sh
+      - name: Test autofix dispatch contract
+        run: bash .github/scripts/dispatch-autofix-checks.test.sh
+      - name: Classify deployment candidate
+        id: relevance
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          MANUAL_DEPLOY: ${{ inputs.deploy }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != refs/heads/cf-sfu ]; then
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            action=false
+            if [ "$MANUAL_DEPLOY" = true ]; then action=true; fi
+            echo "deploy=$action" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then
+            bash .github/scripts/check-deploy-relevance.sh "$BEFORE_SHA" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+
   lint:
     name: Lint & Type Check
     runs-on: ubuntu-latest
@@ -82,28 +131,46 @@ jobs:
         run: yarn test
         working-directory: app
 
+  room-app-host:
+    name: Room App Host Compatibility
+    uses: ./.github/workflows/room-app-host-compat.yml
+
   deploy:
     name: Build & Deploy
-    needs: [lint, app-tests]
+    needs: [classify, lint, app-tests, room-app-host]
     if: >-
       github.ref == 'refs/heads/cf-sfu' &&
+      needs.classify.outputs.deploy == 'true' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
+    # Serialize all verified deployment candidates without cancelling a running
+    # or pending deployment. Late-arriving old candidates fail the freshness
+    # guard; a later test-only push never joins this queue.
     concurrency:
       group: cf-sfu-deploy
-      cancel-in-progress: true
+      queue: max
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
     steps:
       - uses: actions/checkout@v4
 
+      - name: Skip stale queued deployment candidates
+        id: preflight
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin cf-sfu
+          latest_sha="$(git rev-parse --verify FETCH_HEAD)"
+          bash .github/scripts/check-deploy-freshness.sh "$GITHUB_SHA" "$latest_sha" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-node@v4
+        if: steps.preflight.outputs.stale == 'false'
         with:
           node-version-file: app/.nvmrc
           cache: yarn
           cache-dependency-path: app/yarn.lock
 
       - name: Install dependencies
+        if: steps.preflight.outputs.stale == 'false'
         run: yarn install --frozen-lockfile
         working-directory: app
 
@@ -115,6 +182,7 @@ jobs:
       # app/src/hooks/useTurnstile.ts); re-enabling it here must be an
       # explicit, visible change, never a checked-in production default.
       - name: Build
+        if: steps.preflight.outputs.stale == 'false'
         run: yarn cf-build
         working-directory: app
         env:
@@ -125,30 +193,22 @@ jobs:
       # (raw `wrangler deploy` below), so the build's cache population must
       # run explicitly. Local target = plain fs copy, no credentials needed.
       - name: Populate static assets cache
+        if: steps.preflight.outputs.stale == 'false'
         run: npx opennextjs-cloudflare populateCache local
         working-directory: app
 
       - name: Validate deployment variables
+        if: steps.preflight.outputs.stale == 'false'
         run: test -n "$SFU_APP_ID" && test -n "$NEXT_PUBLIC_TURNSTILE_SITE_KEY"
         env:
           SFU_APP_ID: ${{ secrets.SFU_APP_ID }}
           NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${{ secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
 
-      # Second, independent guard against a stale deploy (the concurrency
-      # group above should normally prevent this by cancelling an
-      # in-progress older run, but this check covers any window where an
-      # older run's Deploy step is reached anyway). "Stale" means cf-sfu
-      # now has a commit that itself touches app/, docs/, or this workflow
-      # file — see check-deploy-freshness.sh for why raw SHA equality
-      # against cf-sfu's tip is wrong under this workflow's path-filtered
-      # push trigger (a commit touching only non-deploy-relevant files,
-      # e.g. the root README, must NOT mark an in-flight app deploy
-      # stale). `set -euo pipefail` here means a fetch/resolution failure
-      # fails this step (and the job) visibly — it must never be silently
-      # treated as "stale, skip deploy, job green". No extra token needed:
-      # actions/checkout persists credentials for the job by default, so
-      # `git fetch origin` works.
+      # Recheck immediately before deployment. A newer test-only commit does
+      # not invalidate this build; production input changes do. A fetch or diff
+      # failure must fail the job visibly.
       - name: Verify this commit is still the latest deploy-relevant cf-sfu push
+        if: steps.preflight.outputs.stale == 'false'
         id: freshness
         run: |
           set -euo pipefail
@@ -156,10 +216,10 @@ jobs:
           latest_sha="$(git rev-parse --verify FETCH_HEAD)"
           echo "Building commit: $GITHUB_SHA"
           echo "Latest cf-sfu:    $latest_sha"
-          result="$(.github/scripts/check-deploy-freshness.sh "$GITHUB_SHA" "$latest_sha")"
+          result="$(bash .github/scripts/check-deploy-freshness.sh "$GITHUB_SHA" "$latest_sha")"
           echo "$result" >> "$GITHUB_OUTPUT"
           if [ "$result" = "stale=true" ]; then
-            echo "::notice::Skipping deploy — cf-sfu has a newer commit ($latest_sha) that touches app/ or this workflow file. That commit's own run will (or already did) cover this push."
+            echo "::notice::Skipping deploy — cf-sfu has newer production build inputs."
           fi
 
       # The Worker's server-side bypass var (TURNSTILE_DISABLED) is
@@ -172,7 +232,7 @@ jobs:
       # here must be an explicit, visible change for a deliberate emergency
       # or dogfood window — never the default deploy.
       - name: Deploy
-        if: steps.freshness.outputs.stale != 'true'
+        if: steps.preflight.outputs.stale == 'false' && steps.freshness.outputs.stale == 'false'
         run: |
           npx wrangler deploy \
             --var "SFU_APP_ID:${SFU_APP_ID}" \

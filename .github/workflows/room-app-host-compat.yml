@@ -8,25 +8,11 @@ name: Room App Host Compatibility
 # Cloudflare Realtime, fake/synthetic microphone, Turnstile disabled through the
 # existing test seam. No production URL, no real media device, no Lab runtime.
 #
-# Runs for app/** changes (and this workflow file) on PRs, and after pushes to
-# cf-sfu. It is deliberately separate from the deploy workflow so a layout
-# regression blocks merge instead of being discovered after production deploy.
+# Called by CI / Deploy for the same revision; a production deploy cannot
+# bypass this gate. Manual dispatch remains available for focused investigation.
 on:
+  workflow_call:
   workflow_dispatch:
-  push:
-    branches:
-      - cf-sfu
-    paths:
-      - "app/**"
-      - ".github/workflows/room-app-host-compat.yml"
-  pull_request:
-    paths:
-      - "app/**"
-      - ".github/workflows/room-app-host-compat.yml"
-
-concurrency:
-  group: room-app-host-compat-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   room-app-host-compat:

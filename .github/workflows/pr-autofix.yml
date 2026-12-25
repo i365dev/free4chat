@@ -6,6 +6,7 @@ on:
     paths:
       - "app/**"
       - ".github/workflows/pr-autofix.yml"
+      - ".github/scripts/dispatch-autofix-checks*.sh"
 
 permissions:
   contents: write
@@ -18,7 +19,9 @@ concurrency:
 jobs:
   autofix:
     name: Format & lint autofix
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref != 'cf-sfu'
     runs-on: ubuntu-latest
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -34,6 +37,9 @@ jobs:
           node-version-file: app/.nvmrc
           cache: yarn
           cache-dependency-path: app/yarn.lock
+
+      - name: Test autofix dispatch contract
+        run: bash .github/scripts/dispatch-autofix-checks.test.sh
 
       - name: Install dependencies
         run: yarn install --frozen-lockfile
@@ -60,11 +66,11 @@ jobs:
           git push origin "HEAD:$HEAD_REF"
           echo "changed=true" >> "$GITHUB_OUTPUT"
 
-      # Commits created with GITHUB_TOKEN do not normally start another
-      # pull_request workflow. Explicitly dispatch the normal CI workflow on
-      # the updated branch so the new head SHA gets fresh validation.
+      # Commits created with GITHUB_TOKEN do not normally start another PR
+      # workflow. Validate the updated head, including the reusable host gate
+      # and the other path-filtered checks that may apply to the full PR.
       - name: Validate autofixed head
         if: steps.commit.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run deploy-web.yml --ref "$HEAD_REF"
+        run: bash .github/scripts/dispatch-autofix-checks.sh "$HEAD_REF"
