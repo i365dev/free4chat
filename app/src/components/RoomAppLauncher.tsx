@@ -43,6 +43,7 @@ interface RoomAppLauncherProps {
   anchorRef: RefObject<HTMLDivElement | null>
 }
 
+const SEARCH_THRESHOLD = 12
 const VIEWPORT_MARGIN = 8
 const DESKTOP_MIN_LAUNCHER_WIDTH = 320
 const DESKTOP_MAX_LAUNCHER_WIDTH = 384
@@ -385,8 +386,11 @@ export default function RoomAppLauncher({
 }: RoomAppLauncherProps) {
   const launcherRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
+  const closeRef = useRef<HTMLButtonElement>(null)
   const [query, setQuery] = useState("")
   const [activeIndex, setActiveIndex] = useState(0)
+  const showSearch = apps.length > SEARCH_THRESHOLD
+  const effectiveQuery = showSearch ? query : ""
 
   const recentSet = useMemo(() => new Set(recentAppIds), [recentAppIds])
   const available = useMemo(
@@ -394,8 +398,8 @@ export default function RoomAppLauncher({
     [apps, recentAppIds]
   )
   const results = useMemo(
-    () => available.filter((app) => matchesQuery(app, query)),
-    [available, query]
+    () => available.filter((app) => matchesQuery(app, effectiveQuery)),
+    [available, effectiveQuery]
   )
   const recentResults = useMemo(
     () => results.filter((app) => recentSet.has(app.id)),
@@ -405,20 +409,14 @@ export default function RoomAppLauncher({
     () => results.filter((app) => !recentSet.has(app.id)),
     [results, recentSet]
   )
-  const isSearching = query.trim().length > 0
   const categoryGroups = useMemo(
     () => groupAppsByCategory(allResults),
     [allResults]
   )
-  // Keyboard navigation follows the rendered order. With an empty search that
-  // is Recent first, then the categorized catalog; while searching it stays
-  // the flat recency-then-catalog result list.
+  // Keyboard navigation follows the rendered order, including while filtering.
   const displayResults = useMemo(
-    () =>
-      isSearching
-        ? results
-        : [...recentResults, ...categoryGroups.flatMap((group) => group.apps)],
-    [categoryGroups, isSearching, recentResults, results]
+    () => [...recentResults, ...categoryGroups.flatMap((group) => group.apps)],
+    [categoryGroups, recentResults]
   )
   const activeOptionIndex =
     displayResults.length > 0
@@ -437,7 +435,8 @@ export default function RoomAppLauncher({
   )
 
   useEffect(() => {
-    searchRef.current?.focus()
+    const initialFocus = searchRef.current ?? closeRef.current
+    initialFocus?.focus()
     // Keyboard users must land back on the control that opened the launcher
     // instead of on a detached node after it closes. The element is captured
     // once at mount: re-focusing on every anchor change would steal focus from
@@ -457,7 +456,13 @@ export default function RoomAppLauncher({
       onClose()
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose()
+      if (event.key !== "Escape") return
+      // A focused picker owns Escape; do not also dismiss the Stage underneath.
+      if (launcherRef.current?.contains(event.target as Node)) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+      onClose()
     }
     document.addEventListener("mousedown", onPointerDown)
     document.addEventListener("keydown", onKeyDown)
@@ -471,7 +476,20 @@ export default function RoomAppLauncher({
     if (activeIndex > displayResults.length - 1) setActiveIndex(0)
   }, [activeIndex, displayResults.length])
 
+  const clearSearch = () => {
+    setQuery("")
+    setActiveIndex(0)
+    searchRef.current?.focus()
+  }
+
   const handleSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Escape") {
+      event.preventDefault()
+      event.stopPropagation()
+      if (query.length > 0) clearSearch()
+      else onClose()
+      return
+    }
     if (displayResults.length === 0) return
     const last = displayResults.length - 1
     if (event.key === "ArrowDown") {
@@ -513,12 +531,11 @@ export default function RoomAppLauncher({
           // launcher deliberately does not have; the current Stage App is a
           // location, so it is exposed as `aria-current`.
           aria-current={isActive ? "true" : undefined}
-          // Focus stays in the search box: the highlighted row is described by
-          // `aria-activedescendant`, never focused directly.
-          tabIndex={-1}
+          // Without a search field, rows remain directly keyboard reachable.
+          tabIndex={showSearch ? -1 : 0}
           data-testid={`launcher-app-${app.id}`}
           data-active-app={isActive ? "true" : undefined}
-          onMouseEnter={() => setActiveIndex(results.indexOf(app))}
+          onMouseEnter={() => setActiveIndex(displayResults.indexOf(app))}
           onClick={() => onSelect(app.id)}
           className={`flex w-full items-start gap-2 rounded px-2 py-1.5 text-left text-xs ${
             isHighlighted ? "bg-gray-700/60" : ""
@@ -562,6 +579,7 @@ export default function RoomAppLauncher({
           <p className="font-medium text-gray-100">Apps</p>
           <button
             type="button"
+            ref={closeRef}
             data-testid="room-app-launcher-close"
             onClick={onClose}
             className="rounded px-2 py-1 text-gray-400 hover:bg-gray-700 hover:text-white"
@@ -569,30 +587,34 @@ export default function RoomAppLauncher({
             Close
           </button>
         </div>
-        <label htmlFor="room-app-search" className="sr-only">
-          Search Apps
-        </label>
-        <input
-          id="room-app-search"
-          ref={searchRef}
-          type="text"
-          role="combobox"
-          aria-expanded="true"
-          aria-controls="room-app-search-results"
-          aria-autocomplete="list"
-          aria-activedescendant={activeOptionId}
-          autoComplete="off"
-          spellCheck={false}
-          value={query}
-          placeholder="Search apps…"
-          data-testid="room-app-search"
-          onChange={(event) => {
-            setQuery(event.target.value)
-            setActiveIndex(0)
-          }}
-          onKeyDown={handleSearchKeyDown}
-          className="mt-2 w-full flex-none rounded border-gray-600 bg-gray-900 px-2 py-1.5 text-xs text-gray-100 placeholder-gray-500 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-        />
+        {showSearch && (
+          <>
+            <label htmlFor="room-app-search" className="sr-only">
+              Search Apps
+            </label>
+            <input
+              id="room-app-search"
+              ref={searchRef}
+              type="search"
+              role="combobox"
+              aria-expanded="true"
+              aria-controls="room-app-search-results"
+              aria-autocomplete="list"
+              aria-activedescendant={activeOptionId}
+              autoComplete="off"
+              spellCheck={false}
+              value={query}
+              placeholder="Search apps…"
+              data-testid="room-app-launcher-search"
+              onChange={(event) => {
+                setQuery(event.target.value)
+                setActiveIndex(0)
+              }}
+              onKeyDown={handleSearchKeyDown}
+              className="mt-2 w-full flex-none rounded border-gray-600 bg-gray-900 px-2 py-1.5 text-xs text-gray-100 placeholder-gray-500 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            />
+          </>
+        )}
         <div
           id="room-app-search-results"
           role="menu"
@@ -601,12 +623,22 @@ export default function RoomAppLauncher({
           className="scrollbar-thin mt-2 min-h-0 flex-1 overflow-y-auto"
         >
           {displayResults.length === 0 ? (
-            <p
-              data-testid="room-app-search-empty"
-              className="px-1 py-2 text-gray-400"
-            >
-              No Apps match “{query.trim()}”.
-            </p>
+            <div className="px-1 py-2 text-gray-400">
+              <p role="status" data-testid="room-app-search-empty">
+                {effectiveQuery.trim()
+                  ? "No matching apps"
+                  : "No apps available"}
+              </p>
+              {effectiveQuery && (
+                <button
+                  type="button"
+                  onClick={clearSearch}
+                  className="mt-1 rounded px-2 py-1 text-blue-300 hover:bg-gray-700"
+                >
+                  Clear search
+                </button>
+              )}
+            </div>
           ) : (
             <>
               {recentResults.length > 0 && (
@@ -617,30 +649,21 @@ export default function RoomAppLauncher({
                   <ul>{recentResults.map(renderOption)}</ul>
                 </div>
               )}
-              {isSearching
-                ? allResults.length > 0 && (
-                    <div data-testid="room-app-launcher-all">
+              {categoryGroups.length > 0 && (
+                <div data-testid="room-app-launcher-all">
+                  {categoryGroups.map((group) => (
+                    <div
+                      key={group.id}
+                      data-testid={`room-app-launcher-category-${group.id}`}
+                    >
                       <p className="px-1 pb-1 pt-2 text-[10px] uppercase tracking-wide text-gray-500">
-                        All apps
+                        {group.label}
                       </p>
-                      <ul>{allResults.map(renderOption)}</ul>
+                      <ul>{group.apps.map(renderOption)}</ul>
                     </div>
-                  )
-                : categoryGroups.length > 0 && (
-                    <div data-testid="room-app-launcher-all">
-                      {categoryGroups.map((group) => (
-                        <div
-                          key={group.id}
-                          data-testid={`room-app-launcher-category-${group.id}`}
-                        >
-                          <p className="px-1 pb-1 pt-2 text-[10px] uppercase tracking-wide text-gray-500">
-                            {group.label}
-                          </p>
-                          <ul>{group.apps.map(renderOption)}</ul>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                  ))}
+                </div>
+              )}
             </>
           )}
         </div>

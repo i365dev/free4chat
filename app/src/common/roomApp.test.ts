@@ -47,6 +47,19 @@ const TEST_ROOM_APP_CATALOG = [
   },
 ]
 
+function makeCapacityCatalog(count: number) {
+  return {
+    version: 1,
+    apps: Array.from({ length: count }, (_, index) => ({
+      id: `app-${index}`,
+      label: `Café collaborative app ${index}`,
+      path: `/app-${index}`,
+      status: "active",
+      clipboardWrite: true,
+    })),
+  }
+}
+
 describe("Room App host contract", () => {
   beforeEach(() => setProductionRoomAppCatalog(TEST_ROOM_APP_CATALOG))
   afterEach(() => setProductionRoomAppCatalog(EMPTY_ROOM_APP_CATALOG))
@@ -143,21 +156,46 @@ describe("Room App host contract", () => {
         apps: [{ ...valid.apps[0], permissions: ["clipboard-read"] }],
       })
     ).toBeNull()
-    expect(
-      parseRoomAppCatalog({
-        version: 1,
-        apps: Array.from(
-          { length: ROOM_APP_CATALOG_MAX_ENTRIES + 1 },
-          (_, index) => ({
-            id: `app-${index}`,
-            label: `App ${index}`,
-            path: `/app-${index}`,
-            status: "active",
-          })
-        ),
-      })
-    ).toBeNull()
-    expect(ROOM_APP_CATALOG_MAX_BYTES).toBe(16 * 1024)
+  })
+
+  it("accepts 100 entries and rejects a 101-entry catalog", () => {
+    expect(ROOM_APP_CATALOG_MAX_ENTRIES).toBe(100)
+    const catalog = makeCapacityCatalog(100)
+    const accepted = parseRoomAppCatalog(catalog)
+    expect(accepted).toHaveLength(100)
+    expect(accepted?.every((app) => app.clipboardWrite === true)).toBe(true)
+    expect(parseRoomAppCatalog(makeCapacityCatalog(101))).toBeNull()
+  })
+
+  it("accepts a valid 32 KiB catalog but rejects even one extra byte", async () => {
+    expect(ROOM_APP_CATALOG_MAX_BYTES).toBe(32 * 1024)
+    const json = JSON.stringify(makeCapacityCatalog(100))
+    const bytes = new TextEncoder().encode(json).length
+    expect(bytes).toBeLessThan(ROOM_APP_CATALOG_MAX_BYTES)
+    const exact = json + " ".repeat(ROOM_APP_CATALOG_MAX_BYTES - bytes)
+    expect(new TextEncoder().encode(exact).length).toBe(32 * 1024)
+
+    for (const declareLength of [true, false]) {
+      const fetchBody = (body: string) =>
+        createRoomAppCatalogLoader(
+          vi.fn(
+            async () =>
+              new Response(body, {
+                headers: declareLength
+                  ? {
+                      "Content-Length": String(
+                        new TextEncoder().encode(body).length
+                      ),
+                    }
+                  : undefined,
+              })
+          )
+        )()
+      await expect(fetchBody(exact)).resolves.toHaveLength(100)
+      await expect(fetchBody(exact + " ")).resolves.toEqual(
+        EMPTY_ROOM_APP_CATALOG
+      )
+    }
   })
 
   it("treats valid remote catalogs as authoritative and never revives removed Apps", () => {

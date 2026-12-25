@@ -27,6 +27,7 @@ export const FIXTURE_ROOM_APP_EXTRA_IDS = [
   "fixture-third-app",
   "fixture-fourth-app",
   "fixture-fifth-app",
+  ...Array.from({ length: 8 }, (_, index) => `fixture-extra-${index + 1}`),
 ] as const
 
 export const FIXTURE_ROOM_APP_EXTRA_LABELS = [
@@ -34,6 +35,7 @@ export const FIXTURE_ROOM_APP_EXTRA_LABELS = [
   "Fixture Third App",
   "Fixture Fourth App",
   "Fixture Fifth App",
+  ...Array.from({ length: 8 }, (_, index) => `Fixture Extra ${index + 1}`),
 ]
 
 export const FIXTURE_ROOM_APP_PATHS = [
