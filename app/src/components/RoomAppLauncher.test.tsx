@@ -89,7 +89,7 @@ describe("RoomAppLauncher", () => {
 
   it("searches by label and by id, case-insensitively", () => {
     renderLauncher()
-    const search = screen.getByTestId("room-app-search")
+    const search = screen.getByTestId("room-app-launcher-search")
 
     fireEvent.change(search, { target: { value: "poker" } })
     expect(optionIds()).toEqual(["planning-poker"])
@@ -102,6 +102,42 @@ describe("RoomAppLauncher", () => {
 
     fireEvent.change(search, { target: { value: "random-" } })
     expect(optionIds()).toEqual(["random-wheel", "random-teams"])
+  })
+
+  it("shows search only when the catalog exceeds twelve entries", () => {
+    const small = renderLauncher({ apps: CATALOG.slice(0, 12) })
+    expect(screen.queryByTestId("room-app-launcher-search")).toBeNull()
+    expect(optionIds()).toHaveLength(12)
+    expect(screen.getByTestId("launcher-app-whiteboard")).toHaveAttribute(
+      "tabindex",
+      "0"
+    )
+    small.unmount()
+    renderLauncher({ apps: CATALOG.slice(0, 13) })
+    expect(screen.getByTestId("room-app-launcher-search")).toHaveAttribute(
+      "type",
+      "search"
+    )
+  })
+
+  it("retains category and manifest order when filtering", () => {
+    renderLauncher()
+    const search = screen.getByTestId("room-app-launcher-search")
+    const original = optionIds()
+    fireEvent.change(search, { target: { value: "r" } })
+    const filtered = optionIds()
+    expect(filtered).toEqual(original.filter((id) => filtered.includes(id)))
+    expect(
+      screen.getByTestId("room-app-launcher-category-party")
+    ).toBeInTheDocument()
+    expect(
+      screen.getByTestId("room-app-launcher-category-boards")
+    ).toBeInTheDocument()
+    fireEvent.mouseEnter(screen.getByTestId("launcher-app-whiteboard"))
+    expect(search).toHaveAttribute(
+      "aria-activedescendant",
+      "room-app-option-whiteboard"
+    )
   })
 
   it("shows a bounded recent section for this Room without hiding the catalog", () => {
@@ -137,17 +173,15 @@ describe("RoomAppLauncher", () => {
 
   it("shows an empty state instead of an empty list when nothing matches", () => {
     renderLauncher()
-    fireEvent.change(screen.getByTestId("room-app-search"), {
+    fireEvent.change(screen.getByTestId("room-app-launcher-search"), {
       target: { value: "definitely-not-an-app" },
     })
-    expect(screen.queryAllByRole("option")).toHaveLength(0)
+    expect(screen.queryAllByRole("menuitem")).toHaveLength(0)
     expect(screen.getByTestId("room-app-search-empty").textContent).toContain(
-      "definitely-not-an-app"
+      "No matching apps"
     )
     // Clearing the query restores the catalog.
-    fireEvent.change(screen.getByTestId("room-app-search"), {
-      target: { value: "" },
-    })
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }))
     expect(optionIds()).toHaveLength(CATALOG.length)
   })
 
@@ -156,7 +190,7 @@ describe("RoomAppLauncher", () => {
       recentAppIds: ["whiteboard"],
       activeAppId: "whiteboard",
     })
-    const search = screen.getByTestId("room-app-search")
+    const search = screen.getByTestId("room-app-launcher-search")
     // Opening the launcher puts focus in the search box.
     expect(document.activeElement).toBe(search)
 
@@ -182,12 +216,15 @@ describe("RoomAppLauncher", () => {
     expect(onSelect).toHaveBeenCalledWith("bingo")
 
     fireEvent.keyDown(search, { key: "Escape" })
+    expect(search).toHaveValue("")
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.keyDown(search, { key: "Escape" })
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
   it("closes on an outside pointer press but not on an inside one", () => {
     const { onClose } = renderLauncher()
-    fireEvent.mouseDown(screen.getByTestId("room-app-search"))
+    fireEvent.mouseDown(screen.getByTestId("room-app-launcher-search"))
     expect(onClose).not.toHaveBeenCalled()
     fireEvent.mouseDown(document.body)
     expect(onClose).toHaveBeenCalledTimes(1)
@@ -248,8 +285,13 @@ describe("RoomAppLauncher", () => {
       url: `https://room-apps.free4.chat/${id}`,
       origin: "https://room-apps.free4.chat",
     }))
-    renderLauncher({ apps: aliased })
-    const search = screen.getByTestId("room-app-search")
+    renderLauncher({
+      apps: [
+        ...aliased,
+        ...CATALOG.filter((app) => !aliased.some((item) => item.id === app.id)),
+      ],
+    })
+    const search = screen.getByTestId("room-app-launcher-search")
 
     for (const [query, expectedId] of [
       ["imposter", "undercover"],

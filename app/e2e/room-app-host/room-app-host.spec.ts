@@ -1207,11 +1207,12 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
 
     // The search box really filters the catalog, and says so when nothing
     // matches instead of rendering an empty box.
-    const search = page.getByTestId("room-app-search")
+    const search = page.getByTestId("room-app-launcher-search")
     await search.fill("no such Room App")
     await expect(page.getByTestId("room-app-search-empty")).toBeVisible()
     await expect(launcherAppButton(page)).toHaveCount(0)
-    await search.fill("")
+    await page.getByRole("button", { name: "Clear search" }).click()
+    await expect(search).toHaveValue("")
     await expect(launcherAppButton(page)).toBeVisible()
 
     // The 390px profile must not be able to push the launcher off-screen.
@@ -1292,6 +1293,51 @@ test("Room App host contract survives open, fullscreen, exit, hide and reopen", 
     expect(pageErrors, "unexpected page errors").toEqual([])
     expect(consoleErrors, "unexpected console errors").toEqual([])
   })
+})
+
+test("launcher filtering preserves the active Stage geometry and iframe", async ({
+  page,
+}, testInfo) => {
+  const profile = testInfo.project.name
+  test.skip(profile !== "chromium-desktop" && profile !== "webkit-phone")
+  await installFixtureRoomApp(page)
+  await installExternalRuntimeStubs(page)
+  await installMediaShim(page)
+  await page.goto(
+    `/room?id=launcher-geometry-${profile}-${Date.now().toString(
+      36
+    )}&app=${FIXTURE_ROOM_APP_ID}`
+  )
+  await expectReady(page)
+  await expectAppFillsStage(page, "before opening the launcher")
+  await pinIframeIdentity(page, "before-launcher")
+  const iframe = await appIframe(page).boundingBox()
+  const header = await page.locator("header.room-header").boundingBox()
+  expect(iframe).not.toBeNull()
+  expect(header).not.toBeNull()
+  await testInfo.attach("launcher-stage-geometry", {
+    body: JSON.stringify({ iframe, header }),
+    contentType: "application/json",
+  })
+  console.log("LAUNCHER_GEOMETRY", profile, JSON.stringify({ iframe, header }))
+  await launcherEntry(page).click()
+  await expect(launcher(page)).toBeVisible()
+  const search = page.getByTestId("room-app-launcher-search")
+  await search.fill("no such Room App")
+  await expect(
+    page.getByText("No matching apps", { exact: true })
+  ).toBeVisible()
+  expect(await appIframe(page).boundingBox()).toEqual(iframe)
+  expect(await page.locator("header.room-header").boundingBox()).toEqual(header)
+  await search.press("Escape")
+  await expect(search).toHaveValue("")
+  await expect(launcher(page)).toBeVisible()
+  await expectNoPageOverflow(page, "launcher filtering")
+  await search.press("Escape")
+  await expect(launcher(page)).toHaveCount(0)
+  expect(await appIframe(page).boundingBox()).toEqual(iframe)
+  expect(await page.locator("header.room-header").boundingBox()).toEqual(header)
+  expect(await iframeIdentityStatus(page)).toBe("before-launcher")
 })
 
 test("direct entry and launcher switches report the visible curated App", async ({

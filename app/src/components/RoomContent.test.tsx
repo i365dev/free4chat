@@ -49,7 +49,7 @@ import { RoomSession } from "../do/RoomSession"
 import * as feedback from "../lib/feedback"
 import type { RoomRecord, RoomState } from "../room/types"
 
-const TEST_ROOM_APP_CATALOG = Array.from({ length: 10 }, (_, index) => {
+const TEST_ROOM_APP_CATALOG = Array.from({ length: 13 }, (_, index) => {
   const id = `test-app-${index + 1}`
   return {
     id,
@@ -8273,7 +8273,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       await screen.findByTestId("stage-apps-launcher")
       openLauncher()
 
-      const search = screen.getByTestId("room-app-search")
+      const search = screen.getByTestId("room-app-launcher-search")
       fireEvent.change(search, { target: { value: "test app 1" } })
       expect(screen.getByTestId("launcher-app-test-app-1")).toBeInTheDocument()
       expect(screen.queryByTestId("launcher-app-test-app-2")).toBeNull()
@@ -8291,7 +8291,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
       // Opening moves focus into search so no pointer is needed.
       launcherEntry.focus()
       fireEvent.click(launcherEntry)
-      const search = screen.getByTestId("room-app-search")
+      const search = screen.getByTestId("room-app-launcher-search")
       expect(document.activeElement).toBe(search)
 
       fireEvent.change(search, { target: { value: "test app 3" } })
@@ -8304,7 +8304,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
 
       // Escape closes an open launcher without changing the current App.
       openLauncher()
-      fireEvent.keyDown(screen.getByTestId("room-app-search"), {
+      fireEvent.keyDown(screen.getByTestId("room-app-launcher-search"), {
         key: "Escape",
       })
       expect(screen.queryByTestId("room-app-launcher")).toBeNull()

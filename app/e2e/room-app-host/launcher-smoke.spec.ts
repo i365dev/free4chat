@@ -171,7 +171,7 @@ test("launcher smoke: desktop and ~390px", async ({ page }) => {
   })
 
   await test.step("desktop — search filtering and the empty state", async () => {
-    const search = page.getByTestId("room-app-search")
+    const search = page.getByTestId("room-app-launcher-search")
     await search.fill("third")
     await expect(
       page.getByTestId("launcher-app-fixture-third-app")
@@ -280,8 +280,8 @@ test("launcher smoke: desktop and ~390px", async ({ page }) => {
     expect(layout.launcher!.x + layout.launcher!.w).toBeLessThanOrEqual(390)
     expect(layout.launcher!.y + layout.launcher!.h).toBeLessThanOrEqual(844)
     expect(layout.pageOverflow).toBeLessThanOrEqual(0)
-    await phone.getByTestId("room-app-search").fill("fifth")
-    await phone.getByTestId("room-app-search").press("Enter")
+    await phone.getByTestId("room-app-launcher-search").fill("fifth")
+    await phone.getByTestId("room-app-launcher-search").press("Enter")
     await expect(phone.getByTestId("room-app-iframe")).toBeVisible()
     await phone.screenshot({
       path: `${ARTIFACT_DIR}/09-phone-app-open.png`,
