@@ -37,9 +37,13 @@ async function reportLayout(
 ) {
   const snapshot = await page.evaluate(() => {
     const box = (testId: string) => {
-      const element = document.querySelector(`[data-testid="${testId}"]`)
-      if (!element) return null
-      const rect = element.getBoundingClientRect()
+      // Resident Apps can remain mounted while hidden; measure the visible one.
+      const rect = Array.from(
+        document.querySelectorAll(`[data-testid="${testId}"]`)
+      )
+        .map((element) => element.getBoundingClientRect())
+        .find((bounds) => bounds.width > 0 && bounds.height > 0)
+      if (!rect) return null
       return {
         x: Math.round(rect.x),
         y: Math.round(rect.y),
@@ -48,6 +52,9 @@ async function reportLayout(
       }
     }
     const strip = document.querySelector('[data-testid="stage-switcher"]')
+    const stripBounds = Array.from(strip?.children ?? [])
+      .map((element) => element.getBoundingClientRect())
+      .filter((rect) => rect.width > 0 && rect.height > 0)
     return {
       viewport: { w: window.innerWidth, h: window.innerHeight },
       pageOverflow:
@@ -59,11 +66,12 @@ async function reportLayout(
               strip.className.includes("overflow-x-auto"),
             scrollWidth: strip.scrollWidth,
             clientWidth: strip.clientWidth,
-            rows: new Set(
-              Array.from(strip.children).map((child) =>
-                Math.round(child.getBoundingClientRect().top)
-              )
-            ).size,
+            // Unequal-height controls can have different tops within one row.
+            // A common vertical intersection proves the row has not wrapped.
+            oneRow:
+              stripBounds.length > 0 &&
+              Math.max(...stripBounds.map((rect) => rect.top)) <
+                Math.min(...stripBounds.map((rect) => rect.bottom)),
           }
         : null,
       inlineChips: Array.from(
@@ -172,7 +180,7 @@ test("launcher smoke: desktop and ~390px", async ({ page }) => {
 
   await test.step("desktop — search filtering and the empty state", async () => {
     const search = page.getByTestId("room-app-launcher-search")
-    await search.fill("third")
+    await search.fill(FIXTURE_ROOM_APP_EXTRA_IDS[1])
     await expect(
       page.getByTestId(`launcher-app-${FIXTURE_ROOM_APP_EXTRA_IDS[1]}`)
     ).toBeVisible()
@@ -202,7 +210,7 @@ test("launcher smoke: desktop and ~390px", async ({ page }) => {
     const layout = await reportLayout(page, "desktop-app-open")
     // The strip stays a single compact row that is a LOCAL scroller.
     expect(layout.strip!.classNameHasLocalScroll).toBe(true)
-    expect(layout.strip!.rows).toBe(1)
+    expect(layout.strip!.oneRow).toBe(true)
     expect(layout.inlineChips).toEqual([`stage-app-${FIXTURE_ROOM_APP_ID}`])
     expect(layout.pageOverflow).toBeLessThanOrEqual(0)
   })
@@ -280,7 +288,9 @@ test("launcher smoke: desktop and ~390px", async ({ page }) => {
     expect(layout.launcher!.x + layout.launcher!.w).toBeLessThanOrEqual(390)
     expect(layout.launcher!.y + layout.launcher!.h).toBeLessThanOrEqual(844)
     expect(layout.pageOverflow).toBeLessThanOrEqual(0)
-    await phone.getByTestId("room-app-launcher-search").fill("fifth")
+    await phone
+      .getByTestId("room-app-launcher-search")
+      .fill(FIXTURE_ROOM_APP_EXTRA_IDS[3])
     await phone.getByTestId("room-app-launcher-search").press("Enter")
     await expect(phone.getByTestId("room-app-iframe")).toBeVisible()
     await phone.screenshot({
@@ -300,7 +310,7 @@ test("launcher smoke: desktop and ~390px", async ({ page }) => {
       ).toBeVisible()
     }
     const phoneLayout = await reportLayout(phone, "phone-three-apps-open")
-    expect(phoneLayout.strip!.rows).toBe(1)
+    expect(phoneLayout.strip!.oneRow).toBe(true)
     expect(phoneLayout.inlineChips).toHaveLength(1)
     expect(phoneLayout.inlineChips[0]).toBe(
       `stage-app-${FIXTURE_ROOM_APP_EXTRA_IDS[1]}`
