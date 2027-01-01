@@ -185,6 +185,44 @@ describe("SFU egress stats", () => {
     )
   })
 
+  it("retains pending bytes on leave even if a stats id disappears after a suppressed interval", async () => {
+    let now = 1_000
+    const emit = vi.fn()
+    const sampler = createSfuEgressSampler(emit, () => now)
+    const pc = {}
+    const stats = vi
+      .fn()
+      .mockResolvedValueOnce(
+        report({ id: "dc", type: "data-channel", bytesReceived: 0 })
+      )
+      .mockResolvedValueOnce(
+        report({ id: "dc", type: "data-channel", bytesReceived: 8_192 })
+      )
+      .mockResolvedValueOnce(report())
+
+    sampler.sample(pc, stats, "interval")
+    await settle()
+    now += 300_000
+    sampler.sample(pc, stats, "interval")
+    await settle()
+    expect(emit).not.toHaveBeenCalled()
+
+    now += 30_000
+    sampler.sample(pc, stats, "leave")
+    await settle()
+    expect(emit).toHaveBeenCalledExactlyOnceWith(
+      {
+        audioBytes: 0,
+        videoBytes: 0,
+        dataChannelBytes: 8_192,
+        totalBytes: 8_192,
+        intervalMs: 330_000,
+        sampleReason: "leave",
+      },
+      pc
+    )
+  })
+
   it("collects inbound rows by stats.id and ignores outbound or unrelated rows", () => {
     const stats = aggregateSfuEgressStats(
       new Map([
