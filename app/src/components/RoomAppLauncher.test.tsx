@@ -168,7 +168,7 @@ describe("RoomAppLauncher", () => {
 
     fireEvent.click(screen.getByTestId("launcher-app-bingo"))
     expect(onSelect).toHaveBeenCalledTimes(1)
-    expect(onSelect).toHaveBeenCalledWith("bingo")
+    expect(onSelect).toHaveBeenCalledWith("bingo", "category")
   })
 
   it("shows an empty state instead of an empty list when nothing matches", () => {
@@ -213,7 +213,7 @@ describe("RoomAppLauncher", () => {
 
     fireEvent.change(search, { target: { value: "bingo" } })
     fireEvent.keyDown(search, { key: "Enter" })
-    expect(onSelect).toHaveBeenCalledWith("bingo")
+    expect(onSelect).toHaveBeenCalledWith("bingo", "search")
 
     fireEvent.keyDown(search, { key: "Escape" })
     expect(search).toHaveValue("")
@@ -371,5 +371,118 @@ describe("RoomAppLauncher", () => {
     expect(screen.queryByRole("textbox", { name: /name|email/i })).toBeNull()
     // Ordering is recency then catalog order — never a computed score.
     expect(optionIds().slice(0, 2)).toEqual(["whiteboard", "typing-race"])
+  })
+
+  it("reports launcherMethod for recent, category, and search selections", () => {
+    const { onSelect } = renderLauncher({
+      recentAppIds: ["whiteboard"],
+      activeAppId: "whiteboard",
+    })
+    const search = screen.getByTestId("room-app-launcher-search")
+
+    // Clicking in Recent with an empty query reports "recent".
+    fireEvent.click(screen.getByTestId("launcher-app-whiteboard"))
+    expect(onSelect).toHaveBeenLastCalledWith("whiteboard", "recent")
+
+    // Pressing Enter on the highlighted Recent item with an empty query reports "recent".
+    fireEvent.keyDown(search, { key: "Enter" })
+    expect(onSelect).toHaveBeenLastCalledWith("whiteboard", "recent")
+
+    // Clicking in a category section with an empty query reports "category".
+    fireEvent.click(screen.getByTestId("launcher-app-bingo"))
+    expect(onSelect).toHaveBeenLastCalledWith("bingo", "category")
+
+    // Selecting any match while a search query is active reports "search".
+    fireEvent.change(search, { target: { value: "white" } })
+    fireEvent.click(screen.getByTestId("launcher-app-whiteboard"))
+    expect(onSelect).toHaveBeenLastCalledWith("whiteboard", "search")
+  })
+
+  it("categorizes all 59 published catalog apps without falling into More Apps and finds newly synced aliases", () => {
+    const publishedIds = [
+      "buzzer",
+      "charades",
+      "dice-roller",
+      "random-wheel",
+      "wavelength",
+      "undercover",
+      "icebreakers",
+      "wiki-race",
+      "tier-list",
+      "draw-and-guess",
+      "bingo",
+      "chess",
+      "typing-race",
+      "arena-shooter",
+      "squaretato",
+      "beat-machine",
+      "random-teams",
+      "bracket",
+      "whiteboard",
+      "pomodoro",
+      "planning-poker",
+      "meeting-timer",
+      "shared-pad",
+      "live-qa",
+      "retro",
+      "live-poll",
+      "live-word-cloud",
+      "code-workspace",
+      "availability",
+      "shared-mermaid",
+      "expense",
+      "temporary-kanban",
+      "trip-planner",
+      "online-clipboard",
+      "one-time-secret",
+      "initiative-tracker",
+      "diff-checker",
+      "word-chain",
+      "fishbowl",
+      "trivia",
+      "synth-piano",
+      "chess-clock",
+      "minesweeper",
+      "reversi",
+      "twenty-questions",
+      "hangman",
+      "cps-race",
+      "vocal-range",
+      "stereo-audio-check",
+      "screen-pixel-check",
+      "live-soundboard",
+      "morse-telegraph",
+      "aspect-ratio-stage",
+      "p2p-csv-table",
+      "football-squares",
+      "alignment-chart",
+      "dnd-point-buy",
+      "encounter-builder-5e",
+      "farkle-dice",
+    ]
+    const apps: RoomAppDefinition[] = publishedIds.map((id) => ({
+      id,
+      label: id,
+      url: `https://room-apps.free4.chat/${id}`,
+      origin: "https://room-apps.free4.chat",
+    }))
+    renderLauncher({ apps })
+
+    expect(optionIds()).toHaveLength(59)
+    expect(screen.queryByTestId("room-app-launcher-category-more")).toBeNull()
+
+    const search = screen.getByTestId("room-app-launcher-search")
+    for (const [query, expectedId] of [
+      ["d20", "dice-roller"],
+      ["burn after reading", "one-time-secret"],
+      ["json diff", "diff-checker"],
+      ["othello", "reversi"],
+      ["dead pixel", "screen-pixel-check"],
+      ["chaotic good", "alignment-chart"],
+      ["zilch", "farkle-dice"],
+    ] as const) {
+      fireEvent.change(search, { target: { value: query } })
+      expect(optionIds()).toContain(expectedId)
+    }
   })
 })

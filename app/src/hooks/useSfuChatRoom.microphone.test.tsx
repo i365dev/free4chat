@@ -1,6 +1,11 @@
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import {
+  EMPTY_ROOM_APP_CATALOG,
+  setProductionRoomAppCatalog,
+} from "@common/roomApp"
+
 import { useSfuChatRoom } from "./useSfuChatRoom"
 import type { SfuRoomState } from "../sfu/types"
 
@@ -322,8 +327,10 @@ describe("useSfuChatRoom microphone lifecycle (#402)", () => {
       (raw) => JSON.parse(raw) as { type: string; muted?: boolean }
     )
 
-  async function connect() {
-    const hook = renderHook(() => useSfuChatRoom("mic-room", "Alice", "audio"))
+  async function connect(options?: { mountedAppId?: string }) {
+    const hook = renderHook(() =>
+      useSfuChatRoom("mic-room", "Alice", "audio", options)
+    )
     await waitFor(() => expect(TestWebSocket.instances).toHaveLength(1))
     const socket = TestWebSocket.instances[0]
     act(() => socket.onopen?.())
@@ -483,7 +490,9 @@ describe("useSfuChatRoom microphone lifecycle (#402)", () => {
     expect(localPublishRequests()).toHaveLength(0)
     expect(track).toHaveBeenCalledWith("RoomClientError", {
       code: "mic_permission_denied",
+      participantsBucket: "1",
     })
+    expect(track.mock.calls[0]?.[1]).not.toHaveProperty("app")
     vi.unstubAllGlobals()
     // Permission denial never touched the media session, so it must NOT trigger
     // the publication-failure recovery: the same PeerConnection stays in use.
@@ -497,6 +506,46 @@ describe("useSfuChatRoom microphone lifecycle (#402)", () => {
     ).toBe(true)
     // No background retry: the next attempt is another explicit Human action.
     expect(getUserMedia).toHaveBeenCalledTimes(1)
+    unmount()
+  })
+
+  it("attaches participantsBucket and allowlisted app when microphone permission is denied", async () => {
+    setProductionRoomAppCatalog([
+      {
+        id: "bingo",
+        label: "Bingo",
+        origin: "https://room-apps.free4.chat",
+        url: "https://room-apps.free4.chat/bingo",
+      },
+    ])
+    const { result, socket, unmount } = await connect({ mountedAppId: "bingo" })
+    await waitFor(() =>
+      expect(result.current.connectionStatus).toBe("connected")
+    )
+    sendRoomState(socket, [
+      humanParticipant("human-local", { muted: true }),
+      humanParticipant("human-remote", { muted: true }),
+    ])
+    const track = vi.fn()
+    vi.stubGlobal("umami", { track })
+    getUserMedia.mockRejectedValueOnce(
+      Object.assign(new Error("denied"), { name: "NotAllowedError" })
+    )
+
+    await act(async () => {
+      result.current.toggleMicrophone()
+    })
+    await waitFor(() =>
+      expect(result.current.localMicState).toBe("unavailable")
+    )
+
+    expect(track).toHaveBeenCalledWith("RoomClientError", {
+      code: "mic_permission_denied",
+      participantsBucket: "2-3",
+      app: "bingo",
+    })
+    setProductionRoomAppCatalog(EMPTY_ROOM_APP_CATALOG)
+    vi.unstubAllGlobals()
     unmount()
   })
 

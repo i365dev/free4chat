@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest"
 import {
   aggregateSfuEgressStats,
   createSfuEgressSampler,
+  SFU_EGRESS_MIN_INTERVAL_BYTES,
   SFU_EGRESS_SAMPLE_INTERVAL_MS,
   sfuEgressDelta,
 } from "./sfuEgress"
@@ -55,8 +56,133 @@ describe("SFU egress stats", () => {
     expect(emit.mock.calls[1][0]).not.toHaveProperty("app")
   })
 
-  it("samples at a bounded five-minute interval", () => {
+  it("samples at a bounded five-minute interval with a 16 KiB interval floor", () => {
     expect(SFU_EGRESS_SAMPLE_INTERVAL_MS).toBe(5 * 60 * 1000)
+    expect(SFU_EGRESS_MIN_INTERVAL_BYTES).toBe(16 * 1024)
+  })
+
+  it("suppresses low-byte interval samples, emits above threshold, and flushes on leave/pagehide", async () => {
+    let now = 1_000
+    const emit = vi.fn()
+    const sampler = createSfuEgressSampler(emit, () => now)
+    const pc = {}
+    const stats = vi
+      .fn()
+      // Initial baseline
+      .mockResolvedValueOnce(
+        report({
+          id: "audio",
+          type: "inbound-rtp",
+          kind: "audio",
+          bytesReceived: 0,
+        })
+      )
+      // Below interval floor (16 KiB - 1): silently suppressed
+      .mockResolvedValueOnce(
+        report({
+          id: "audio",
+          type: "inbound-rtp",
+          kind: "audio",
+          bytesReceived: SFU_EGRESS_MIN_INTERVAL_BYTES - 1,
+        })
+      )
+      // Crosses interval floor on next interval: emits accumulated bytes
+      .mockResolvedValueOnce(
+        report({
+          id: "audio",
+          type: "inbound-rtp",
+          kind: "audio",
+          bytesReceived: SFU_EGRESS_MIN_INTERVAL_BYTES + 200,
+        })
+      )
+      // Small delta during next interval: suppressed
+      .mockResolvedValueOnce(
+        report({
+          id: "audio",
+          type: "inbound-rtp",
+          kind: "audio",
+          bytesReceived: SFU_EGRESS_MIN_INTERVAL_BYTES + 500,
+        })
+      )
+      // Leave flushes the small pending delta with zero loss
+      .mockResolvedValueOnce(
+        report({
+          id: "audio",
+          type: "inbound-rtp",
+          kind: "audio",
+          bytesReceived: SFU_EGRESS_MIN_INTERVAL_BYTES + 500,
+        })
+      )
+      // Short pagehide delta > 0 still flushes immediately
+      .mockResolvedValueOnce(
+        report({
+          id: "audio",
+          type: "inbound-rtp",
+          kind: "audio",
+          bytesReceived: SFU_EGRESS_MIN_INTERVAL_BYTES + 512,
+        })
+      )
+
+    sampler.sample(pc, stats, "interval")
+    await settle()
+    now += 300_000
+    sampler.sample(pc, stats, "interval")
+    await settle()
+    expect(emit).not.toHaveBeenCalled()
+
+    now += 300_000
+    sampler.sample(pc, stats, "interval", "bingo")
+    await settle()
+    expect(emit).toHaveBeenCalledTimes(1)
+    expect(emit).toHaveBeenLastCalledWith(
+      {
+        audioBytes: SFU_EGRESS_MIN_INTERVAL_BYTES + 200,
+        videoBytes: 0,
+        dataChannelBytes: 0,
+        totalBytes: SFU_EGRESS_MIN_INTERVAL_BYTES + 200,
+        app: "bingo",
+        intervalMs: 600_000,
+        sampleReason: "interval",
+      },
+      pc
+    )
+
+    now += 300_000
+    sampler.sample(pc, stats, "interval")
+    await settle()
+    expect(emit).toHaveBeenCalledTimes(1)
+
+    now += 60_000
+    sampler.sample(pc, stats, "leave")
+    await settle()
+    expect(emit).toHaveBeenCalledTimes(2)
+    expect(emit).toHaveBeenLastCalledWith(
+      {
+        audioBytes: 300,
+        videoBytes: 0,
+        dataChannelBytes: 0,
+        totalBytes: 300,
+        intervalMs: 360_000,
+        sampleReason: "leave",
+      },
+      pc
+    )
+
+    now += 1_000
+    sampler.sample(pc, stats, "pagehide")
+    await settle()
+    expect(emit).toHaveBeenCalledTimes(3)
+    expect(emit).toHaveBeenLastCalledWith(
+      {
+        audioBytes: 12,
+        videoBytes: 0,
+        dataChannelBytes: 0,
+        totalBytes: 12,
+        intervalMs: 1_000,
+        sampleReason: "pagehide",
+      },
+      pc
+    )
   })
 
   it("collects inbound rows by stats.id and ignores outbound or unrelated rows", () => {
@@ -275,7 +401,7 @@ describe("SFU egress stats", () => {
           id: "audio",
           type: "inbound-rtp",
           kind: "audio",
-          bytesReceived: 160,
+          bytesReceived: 100 + SFU_EGRESS_MIN_INTERVAL_BYTES,
         })
       )
 
@@ -287,10 +413,10 @@ describe("SFU egress stats", () => {
 
     expect(emit).toHaveBeenCalledWith(
       {
-        audioBytes: 60,
+        audioBytes: SFU_EGRESS_MIN_INTERVAL_BYTES,
         videoBytes: 0,
         dataChannelBytes: 0,
-        totalBytes: 60,
+        totalBytes: SFU_EGRESS_MIN_INTERVAL_BYTES,
         intervalMs: 300_000,
         sampleReason: "interval",
       },
@@ -327,7 +453,7 @@ describe("SFU egress stats", () => {
             id: "audio",
             type: "inbound-rtp",
             kind: "audio",
-            bytesReceived: 150,
+            bytesReceived: 100 + SFU_EGRESS_MIN_INTERVAL_BYTES,
           },
           {
             id: "video-new",
@@ -343,7 +469,7 @@ describe("SFU egress stats", () => {
             id: "audio",
             type: "inbound-rtp",
             kind: "audio",
-            bytesReceived: 180,
+            bytesReceived: 100 + SFU_EGRESS_MIN_INTERVAL_BYTES * 2,
           },
           {
             id: "video-new",
@@ -361,10 +487,10 @@ describe("SFU egress stats", () => {
     await settle()
     expect(emit).toHaveBeenLastCalledWith(
       {
-        audioBytes: 50,
+        audioBytes: SFU_EGRESS_MIN_INTERVAL_BYTES,
         videoBytes: 10,
         dataChannelBytes: 0,
-        totalBytes: 60,
+        totalBytes: SFU_EGRESS_MIN_INTERVAL_BYTES + 10,
         intervalMs: 300_000,
         sampleReason: "interval",
       },
@@ -376,10 +502,10 @@ describe("SFU egress stats", () => {
     await settle()
     expect(emit).toHaveBeenLastCalledWith(
       {
-        audioBytes: 30,
+        audioBytes: SFU_EGRESS_MIN_INTERVAL_BYTES,
         videoBytes: 20,
         dataChannelBytes: 0,
-        totalBytes: 50,
+        totalBytes: SFU_EGRESS_MIN_INTERVAL_BYTES + 20,
         intervalMs: 300_000,
         sampleReason: "interval",
       },
@@ -410,7 +536,7 @@ describe("SFU egress stats", () => {
           id: "audio",
           type: "inbound-rtp",
           kind: "audio",
-          bytesReceived: 140,
+          bytesReceived: 100 + SFU_EGRESS_MIN_INTERVAL_BYTES,
         })
       )
 
@@ -422,10 +548,10 @@ describe("SFU egress stats", () => {
 
     expect(emit).toHaveBeenCalledWith(
       {
-        audioBytes: 40,
+        audioBytes: SFU_EGRESS_MIN_INTERVAL_BYTES,
         videoBytes: 0,
         dataChannelBytes: 0,
-        totalBytes: 40,
+        totalBytes: SFU_EGRESS_MIN_INTERVAL_BYTES,
         intervalMs: 300_000,
         sampleReason: "interval",
       },
@@ -454,7 +580,7 @@ describe("SFU egress stats", () => {
             id: "audio",
             type: "inbound-rtp",
             kind: "audio",
-            bytesReceived: 140,
+            bytesReceived: 100 + SFU_EGRESS_MIN_INTERVAL_BYTES,
           },
           { id: "dc", type: "data-channel", bytesReceived: 25 }
         )
@@ -468,10 +594,10 @@ describe("SFU egress stats", () => {
 
     expect(emit).toHaveBeenCalledWith(
       {
-        audioBytes: 40,
+        audioBytes: SFU_EGRESS_MIN_INTERVAL_BYTES,
         videoBytes: 0,
         dataChannelBytes: 25,
-        totalBytes: 65,
+        totalBytes: SFU_EGRESS_MIN_INTERVAL_BYTES + 25,
         intervalMs: 300_000,
         sampleReason: "interval",
       },
@@ -508,7 +634,7 @@ describe("SFU egress stats", () => {
           id: "audio",
           type: "inbound-rtp",
           kind: "audio",
-          bytesReceived: 130,
+          bytesReceived: 100 + SFU_EGRESS_MIN_INTERVAL_BYTES,
         })
       )
 
@@ -524,10 +650,10 @@ describe("SFU egress stats", () => {
     await settle()
     expect(emit).toHaveBeenCalledWith(
       {
-        audioBytes: 30,
+        audioBytes: SFU_EGRESS_MIN_INTERVAL_BYTES,
         videoBytes: 0,
         dataChannelBytes: 0,
-        totalBytes: 30,
+        totalBytes: SFU_EGRESS_MIN_INTERVAL_BYTES,
         intervalMs: 300_000,
         sampleReason: "interval",
       },

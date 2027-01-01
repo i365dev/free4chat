@@ -1,4 +1,5 @@
 export const SFU_EGRESS_SAMPLE_INTERVAL_MS = 5 * 60 * 1000
+export const SFU_EGRESS_MIN_INTERVAL_BYTES = 16 * 1024
 
 export type SfuEgressSampleReason =
   | "interval"
@@ -212,10 +213,20 @@ export function createSfuEgressSampler(
         const delta = sfuEgressDelta(previous, current)
         const intervalMs =
           lastObservedAt === null ? 0 : Math.max(0, observedAt - lastObservedAt)
+        if (!delta) {
+          previous = current
+          lastObservedAt = observedAt
+          return
+        }
+        const bytes = totalBytes(delta)
+        if (
+          reason === "interval" &&
+          bytes > 0 &&
+          bytes < SFU_EGRESS_MIN_INTERVAL_BYTES
+        )
+          return
         previous = current
         lastObservedAt = observedAt
-        if (!delta) return
-        const bytes = totalBytes(delta)
         if (!bytes || (reason === "disconnect" && bytes < 1024)) return
         try {
           emit(

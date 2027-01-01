@@ -8,12 +8,7 @@ import { useRouter } from "next/router"
 import { generateParticipantName } from "../common/cosmicNames"
 import { isValidRoomAppId } from "../common/roomApp"
 import { readRoomAppAcquisition } from "../common/roomAppAcquisition"
-import {
-  saveRoomToLocalStorage,
-  gtagEvent,
-  umamiEvent,
-  hashRoom,
-} from "../common/utils"
+import { saveRoomToLocalStorage, umamiEvent, hashRoom } from "../common/utils"
 
 const RoomContent = dynamic(() => import("../components/RoomContent"), {
   ssr: false,
@@ -83,6 +78,78 @@ export const ROOM_APP_SOCIAL_META: Readonly<Record<string, RoomAppSocialMeta>> =
     pomodoro: { label: "Pomodoro", ogSlug: "pomodoro" },
     "meeting-timer": { label: "Meeting Timer", ogSlug: "meeting-timer" },
     "code-workspace": { label: "Code Workspace", ogSlug: "code-workspace" },
+    "dice-roller": { label: "Online Dice", ogSlug: "online-dice" },
+    "online-clipboard": {
+      label: "Online Clipboard",
+      ogSlug: "online-clipboard",
+    },
+    "one-time-secret": {
+      label: "One-Time Secret",
+      ogSlug: "one-time-secret",
+    },
+    "initiative-tracker": {
+      label: "Initiative Tracker",
+      ogSlug: "initiative-tracker",
+    },
+    "diff-checker": { label: "Diff Checker", ogSlug: "diff-checker" },
+    "word-chain": { label: "Word Chain", ogSlug: "word-chain-game" },
+    fishbowl: { label: "Fishbowl", ogSlug: "fishbowl-game" },
+    trivia: { label: "Trivia", ogSlug: "random-trivia-generator" },
+    "synth-piano": { label: "Synth Piano", ogSlug: "online-synthesizer" },
+    "chess-clock": { label: "Chess Clock", ogSlug: "chess-clock-online" },
+    minesweeper: {
+      label: "Minesweeper",
+      ogSlug: "minesweeper-multiplayer",
+    },
+    reversi: { label: "Reversi", ogSlug: "reversi-online" },
+    "twenty-questions": {
+      label: "20 Questions",
+      ogSlug: "20-questions-game",
+    },
+    hangman: { label: "Hangman", ogSlug: "custom-hangman" },
+    "cps-race": { label: "CPS Click Race", ogSlug: "cps-test" },
+    "vocal-range": { label: "Vocal Range Test", ogSlug: "vocal-range-test" },
+    "stereo-audio-check": {
+      label: "Stereo & Speaker Test",
+      ogSlug: "left-right-audio-test",
+    },
+    "screen-pixel-check": {
+      label: "Dead Pixel Check",
+      ogSlug: "dead-pixel-test",
+    },
+    "live-soundboard": {
+      label: "Live Soundboard",
+      ogSlug: "soundboard-online",
+    },
+    "morse-telegraph": {
+      label: "Morse Telegraph",
+      ogSlug: "morse-code-audio",
+    },
+    "aspect-ratio-stage": {
+      label: "Aspect Ratio Stage",
+      ogSlug: "aspect-ratio-calculator",
+    },
+    "p2p-csv-table": {
+      label: "Private CSV Table",
+      ogSlug: "csv-viewer-online",
+    },
+    "football-squares": {
+      label: "Football Squares",
+      ogSlug: "football-squares-online",
+    },
+    "alignment-chart": {
+      label: "Alignment Chart",
+      ogSlug: "alignment-chart-maker",
+    },
+    "dnd-point-buy": {
+      label: "5e Point Buy",
+      ogSlug: "dnd-point-buy-calculator",
+    },
+    "encounter-builder-5e": {
+      label: "5e Encounter Builder",
+      ogSlug: "encounter-calculator-5e",
+    },
+    "farkle-dice": { label: "Farkle Dice", ogSlug: "farkle-online" },
   })
 
 /** The query value that opened this Room, resolved only to a validated App id. */
@@ -206,7 +273,6 @@ export default function Room({
     if (!ready || !roomName || !nickName) return
     if (joinedRoomIdRef.current === roomName) return
     joinedRoomIdRef.current = roomName
-    gtagEvent("Room", "Join", roomType, 1)
     umamiEvent("Room", {
       type: "Join",
       roomHash: hashRoom(roomName),

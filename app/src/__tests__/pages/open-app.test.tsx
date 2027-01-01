@@ -121,6 +121,7 @@ describe("generic Room App launcher", () => {
       expect(discoveryCta).toHaveBeenCalledWith("DiscoveryCtaClicked", {
         page: "live-poll",
         acquisitionPage: "live-poll",
+        app: "my-app",
       })
 
       // An effect re-run (StrictMode remount, router object identity) must not
@@ -156,6 +157,7 @@ describe("generic Room App launcher", () => {
       expect(discoveryCta).toHaveBeenCalledWith("DiscoveryCtaClicked", {
         page: "live-poll",
         acquisitionPage: "live-poll",
+        app: "my-app",
       })
     })
 

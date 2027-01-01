@@ -2518,4 +2518,79 @@ describe("RoomAppHost generated capability host boundary", () => {
       )
     ).toHaveLength(2)
   })
+
+  it("attaches app id on curated handshake timeout and appSource on generated handshake timeout", () => {
+    vi.useFakeTimers()
+    const track = vi.fn()
+    vi.stubGlobal("umami", { track })
+    vi.stubGlobal("MessageChannel", TestMessageChannel)
+    try {
+      const curatedView = render(
+        <RoomAppHost
+          app={app}
+          appInstanceId="test-app:room"
+          self={self}
+          participants={participants}
+          subscribe={() => () => undefined}
+          send={() => "sent"}
+          subscribeUnicast={() => () => undefined}
+          subscribeUnicastResults={() => () => undefined}
+          sendUnicast={() => "sent"}
+          onClose={() => undefined}
+        />
+      )
+      const curatedIframe = screen.getByTestId(
+        "room-app-iframe"
+      ) as HTMLIFrameElement
+      Object.defineProperty(curatedIframe, "contentWindow", {
+        value: { postMessage: vi.fn() },
+      })
+      fireEvent.load(curatedIframe)
+      act(() => vi.advanceTimersByTime(15_000))
+      expect(track).toHaveBeenCalledWith("RoomClientError", {
+        code: "app_handshake_timeout",
+        app: "test-app",
+      })
+      curatedView.unmount()
+
+      track.mockClear()
+      render(
+        <RoomAppHost
+          app={{
+            ...app,
+            id: "generated:task-timeout",
+            source: "generated",
+            srcDoc: "<main>generated app</main>",
+          }}
+          appInstanceId="generated:task-timeout"
+          generatedAppBundleRevision={1}
+          generatedAppTaskRequestId="task-timeout"
+          self={self}
+          participants={participants}
+          subscribe={() => () => undefined}
+          send={() => "sent"}
+          subscribeUnicast={() => () => undefined}
+          subscribeUnicastResults={() => () => undefined}
+          sendUnicast={() => "sent"}
+          onClose={() => undefined}
+        />
+      )
+      const generatedIframe = screen.getByTestId(
+        "room-app-iframe"
+      ) as HTMLIFrameElement
+      Object.defineProperty(generatedIframe, "contentWindow", {
+        value: { postMessage: vi.fn() },
+      })
+      fireEvent.load(generatedIframe)
+      act(() => vi.advanceTimersByTime(15_000))
+      expect(track).toHaveBeenCalledWith("RoomClientError", {
+        code: "app_handshake_timeout",
+        appSource: "generated",
+      })
+      expect(track.mock.calls[0]?.[1]).not.toHaveProperty("app")
+    } finally {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    }
+  })
 })

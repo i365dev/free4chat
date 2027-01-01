@@ -1,6 +1,11 @@
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import {
+  EMPTY_ROOM_APP_CATALOG,
+  setProductionRoomAppCatalog,
+} from "@common/roomApp"
+
 import { useSfuChatRoom } from "./useSfuChatRoom"
 import { buildRoomTimeline } from "../components/TextChatCard"
 import type { SfuRoomState, SfuTrack } from "../sfu/types"
@@ -388,9 +393,9 @@ describe("useSfuChatRoom remote SFU subscriber reliability", () => {
     vi.restoreAllMocks()
   })
 
-  async function connect() {
+  async function connect(options?: { mountedAppId?: string }) {
     const hook = renderHook(() =>
-      useSfuChatRoom("reliability-room", "Alice", "audio")
+      useSfuChatRoom("reliability-room", "Alice", "audio", options)
     )
     await waitFor(() => expect(TestWebSocket.instances).toHaveLength(1))
     const socket = TestWebSocket.instances[0]
@@ -599,8 +604,16 @@ describe("useSfuChatRoom remote SFU subscriber reliability", () => {
     }
   )
 
-  it("reports terminal ICE failure only once per connection", async () => {
-    const { pc, unmount } = await connect()
+  it("reports terminal ICE failure only once per connection with participant bucket and allowlisted app", async () => {
+    setProductionRoomAppCatalog([
+      {
+        id: "bingo",
+        label: "Bingo",
+        origin: "https://room-apps.free4.chat",
+        url: "https://room-apps.free4.chat/bingo",
+      },
+    ])
+    const { pc, unmount } = await connect({ mountedAppId: "bingo" })
     const track = vi.fn()
     vi.stubGlobal("umami", { track })
     for (const state of ["disconnected", "failed", "failed"]) {
@@ -609,7 +622,34 @@ describe("useSfuChatRoom remote SFU subscriber reliability", () => {
     }
     expect(track).toHaveBeenCalledExactlyOnceWith("RoomClientError", {
       code: "sfu_ice_failed",
+      participantsBucket: "1",
+      app: "bingo",
     })
+    setProductionRoomAppCatalog(EMPTY_ROOM_APP_CATALOG)
+    vi.unstubAllGlobals()
+    unmount()
+  })
+
+  it("omits app on terminal ICE failure when no allowlisted app is mounted", async () => {
+    const { pc, socket, unmount } = await connect({
+      mountedAppId: "unknown-app",
+    })
+    sendState(
+      socket,
+      roomState([
+        participant("human-local", []),
+        participant("human-remote", []),
+      ])
+    )
+    const track = vi.fn()
+    vi.stubGlobal("umami", { track })
+    pc.iceConnectionState = "failed"
+    pc.oniceconnectionstatechange?.()
+    expect(track).toHaveBeenCalledExactlyOnceWith("RoomClientError", {
+      code: "sfu_ice_failed",
+      participantsBucket: "2-3",
+    })
+    expect(track.mock.calls[0]?.[1]).not.toHaveProperty("app")
     vi.unstubAllGlobals()
     unmount()
   })

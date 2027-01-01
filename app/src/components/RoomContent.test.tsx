@@ -5296,6 +5296,7 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
         act(() => vi.advanceTimersByTime(15000))
         expect(trackAnalyticsEvent).toHaveBeenCalledWith("RoomClientError", {
           code: "app_handshake_timeout",
+          app: "test-app-1",
         })
         completeHandshake(frame, "test-app-1", channels[0].port1)
         expect(trackAnalyticsEvent).toHaveBeenCalledWith("RoomAppMounted", {
@@ -7081,12 +7082,97 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
         expect(trackedEvent("RoomAppSwitched")).toEqual({
           fromApp: "test-app-1",
           toApp: "test-app-2",
+          launcherMethod: "category",
         })
         expect(trackedEvent("RoomAppMounted")).toEqual({
           surface: "launcher",
           app: "test-app-2",
+          launcherMethod: "category",
           acquisitionPage: "random-teams",
         })
+      })
+
+      it("attaches launcherMethod from RoomAppLauncher search/recent/category while keeping inline strip unchanged", async () => {
+        vi.stubEnv("NODE_ENV", "production")
+        const catalog = Array.from({ length: 13 }, (_, index) => ({
+          id: `test-app-${index + 1}`,
+          label: `Test App ${index + 1}`,
+          origin: "https://room-apps.free4.chat",
+          url: `https://room-apps.free4.chat/test-app-${index + 1}`,
+        }))
+        setProductionRoomAppCatalog(catalog)
+        vi.mocked(trackAnalyticsEvent).mockClear()
+        mockUseSfuChatRoom.mockReturnValue({
+          ...baseHookReturn,
+          connectionStatus: "connected",
+          roomAppsEnabled: true,
+          participants: [localParticipant],
+        })
+        render(
+          <RoomContent
+            roomName="test-room"
+            nickName="Alice"
+            roomType="audio"
+            initialRoomAppId="test-app-1"
+            acquisitionPage="typing-race"
+          />
+        )
+        await screen.findByTestId("stage-app-test-app-1")
+        completeHandshake(
+          loadAppIframe(slotIframe("test-app-1") as HTMLIFrameElement),
+          "test-app-1",
+          channels[0].port1
+        )
+        expect(trackedEvent("RoomAppMounted")).toEqual({
+          app: "test-app-1",
+          surface: "url_boot",
+          acquisitionPage: "typing-race",
+        })
+        expect(trackedEvent("RoomAppMounted")).not.toHaveProperty(
+          "launcherMethod"
+        )
+
+        // Open test-app-2 via launcher search
+        fireEvent.click(screen.getByTestId("stage-apps-launcher"))
+        fireEvent.change(screen.getByTestId("room-app-launcher-search"), {
+          target: { value: "test-app-2" },
+        })
+        fireEvent.click(screen.getByTestId("launcher-app-test-app-2"))
+        completeHandshake(
+          loadAppIframe(slotIframe("test-app-2") as HTMLIFrameElement),
+          "test-app-2",
+          channels[channels.length - 1].port1
+        )
+        expect(trackedEvent("RoomAppSwitched")).toEqual({
+          fromApp: "test-app-1",
+          toApp: "test-app-2",
+          launcherMethod: "search",
+        })
+        expect(trackedEvent("RoomAppMounted")).toEqual({
+          app: "test-app-2",
+          surface: "launcher",
+          launcherMethod: "search",
+          acquisitionPage: "typing-race",
+        })
+
+        // Switch back to test-app-1 via launcher Recent section
+        fireEvent.click(screen.getByTestId("stage-apps-launcher"))
+        fireEvent.click(screen.getByTestId("launcher-app-test-app-1"))
+        expect(trackedEvent("RoomAppSwitched")).toEqual({
+          fromApp: "test-app-2",
+          toApp: "test-app-1",
+          launcherMethod: "recent",
+        })
+
+        // Switch to test-app-2 via top-bar quick strip (no launcherMethod)
+        fireEvent.click(screen.getByTestId("stage-app-test-app-2"))
+        expect(trackedEvent("RoomAppSwitched")).toEqual({
+          fromApp: "test-app-1",
+          toApp: "test-app-2",
+        })
+        expect(trackedEvent("RoomAppSwitched")).not.toHaveProperty(
+          "launcherMethod"
+        )
       })
 
       it("preserves the exact existing event shape when no acquisition context exists", async () => {
@@ -7240,6 +7326,199 @@ describe("RoomContent — Turnstile widget lifecycle", () => {
           "returningBrowser",
           "roomType",
         ])
+      })
+
+      it("emits VoiceMicActivated at most once when localMicState first becomes live", () => {
+        vi.mocked(trackAnalyticsEvent).mockClear()
+        const remoteHuman = {
+          peerId: "human-b",
+          name: "Bob",
+          kind: "human" as const,
+          room: "test-room",
+          muteState: true,
+        }
+        mockUseSfuChatRoom.mockReturnValue({
+          ...baseHookReturn,
+          connectionStatus: "connected",
+          roomAppsEnabled: true,
+          localMicState: "not_enabled",
+          participants: [localParticipant, remoteHuman],
+        })
+        const view = render(
+          <RoomContent
+            roomName="test-room"
+            nickName="Alice"
+            roomType="audio"
+            initialRoomAppId="test-app-1"
+            acquisitionPage="typing-race"
+          />
+        )
+        expect(trackAnalyticsEvent).not.toHaveBeenCalledWith(
+          "VoiceMicActivated",
+          expect.anything()
+        )
+
+        mockUseSfuChatRoom.mockReturnValue({
+          ...baseHookReturn,
+          connectionStatus: "connected",
+          roomAppsEnabled: true,
+          localMicState: "live",
+          participants: [localParticipant, remoteHuman],
+        })
+        view.rerender(
+          <RoomContent
+            roomName="test-room"
+            nickName="Alice"
+            roomType="audio"
+            initialRoomAppId="test-app-1"
+            acquisitionPage="typing-race"
+          />
+        )
+        expect(trackedEvent("VoiceMicActivated")).toEqual({
+          roomType: "audio",
+          participantsBucket: "2-3",
+          app: "test-app-1",
+          acquisitionPage: "typing-race",
+        })
+
+        // Repeated mute/unmute must not re-emit VoiceMicActivated.
+        mockUseSfuChatRoom.mockReturnValue({
+          ...baseHookReturn,
+          connectionStatus: "connected",
+          roomAppsEnabled: true,
+          localMicState: "muted",
+          participants: [localParticipant, remoteHuman],
+        })
+        view.rerender(
+          <RoomContent
+            roomName="test-room"
+            nickName="Alice"
+            roomType="audio"
+            initialRoomAppId="test-app-1"
+            acquisitionPage="typing-race"
+          />
+        )
+        mockUseSfuChatRoom.mockReturnValue({
+          ...baseHookReturn,
+          connectionStatus: "connected",
+          roomAppsEnabled: true,
+          localMicState: "live",
+          participants: [localParticipant, remoteHuman],
+        })
+        view.rerender(
+          <RoomContent
+            roomName="test-room"
+            nickName="Alice"
+            roomType="audio"
+            initialRoomAppId="test-app-1"
+            acquisitionPage="typing-race"
+          />
+        )
+        const voiceCalls = vi
+          .mocked(trackAnalyticsEvent)
+          .mock.calls.filter(([name]) => name === "VoiceMicActivated")
+        expect(voiceCalls).toHaveLength(1)
+        view.unmount()
+      })
+
+      it("omits app on VoiceMicActivated when no allowlisted Room App is mounted", () => {
+        vi.mocked(trackAnalyticsEvent).mockClear()
+        mockUseSfuChatRoom.mockReturnValue({
+          ...baseHookReturn,
+          connectionStatus: "connected",
+          roomAppsEnabled: true,
+          localMicState: "live",
+          participants: [localParticipant],
+        })
+        render(
+          <RoomContent roomName="test-room" nickName="Alice" roomType="audio" />
+        )
+        expect(trackedEvent("VoiceMicActivated")).toEqual({
+          roomType: "audio",
+          participantsBucket: "1",
+        })
+        expect(trackedEvent("VoiceMicActivated")).not.toHaveProperty("app")
+      })
+
+      it("reports turnstile_verification_failed once with surface and allowlisted app context", () => {
+        vi.mocked(trackAnalyticsEvent).mockClear()
+        mockUseSfuChatRoom.mockReturnValue({
+          ...baseHookReturn,
+          connectionStatus: "verification_failed",
+          participants: [],
+        })
+        const optimisticView = render(
+          <RoomContent
+            roomName="test-room"
+            nickName="Alice"
+            roomType="audio"
+            initialRoomAppId="test-app-1"
+            acquisitionPage="typing-race"
+          />
+        )
+        expect(trackedEvent("RoomClientError")).toEqual({
+          code: "turnstile_verification_failed",
+          surface: "optimistic_app",
+          app: "test-app-1",
+          acquisitionPage: "typing-race",
+        })
+
+        // Re-entering verification_failed within the same mount must not re-emit.
+        mockUseSfuChatRoom.mockReturnValue({
+          ...baseHookReturn,
+          connectionStatus: "verifying",
+          participants: [],
+        })
+        optimisticView.rerender(
+          <RoomContent
+            roomName="test-room"
+            nickName="Alice"
+            roomType="audio"
+            initialRoomAppId="test-app-1"
+            acquisitionPage="typing-race"
+          />
+        )
+        mockUseSfuChatRoom.mockReturnValue({
+          ...baseHookReturn,
+          connectionStatus: "verification_failed",
+          participants: [],
+        })
+        optimisticView.rerender(
+          <RoomContent
+            roomName="test-room"
+            nickName="Alice"
+            roomType="audio"
+            initialRoomAppId="test-app-1"
+            acquisitionPage="typing-race"
+          />
+        )
+        expect(
+          vi
+            .mocked(trackAnalyticsEvent)
+            .mock.calls.filter(([name]) => name === "RoomClientError")
+        ).toHaveLength(1)
+        optimisticView.unmount()
+
+        // Plain room gate without an allowlisted app reports surface "room_gate" and omits app.
+        vi.mocked(trackAnalyticsEvent).mockClear()
+        mockUseSfuChatRoom.mockReturnValue({
+          ...baseHookReturn,
+          connectionStatus: "verification_failed",
+          participants: [],
+        })
+        render(
+          <RoomContent
+            roomName="test-room"
+            nickName="Alice"
+            roomType="audio"
+            initialRoomAppId="not-in-catalog"
+          />
+        )
+        expect(trackedEvent("RoomClientError")).toEqual({
+          code: "turnstile_verification_failed",
+          surface: "room_gate",
+        })
+        expect(trackedEvent("RoomClientError")).not.toHaveProperty("app")
       })
     })
   })
