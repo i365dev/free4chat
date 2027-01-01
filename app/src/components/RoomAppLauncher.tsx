@@ -23,6 +23,8 @@ import type { RoomAppDefinition } from "../common/roomApp"
 /** The existing public App discovery page. Reached only by explicit click. */
 export const ROOM_APP_DISCOVERY_URL = "https://www.free4.chat/apps"
 
+export type RoomAppLauncherMethod = "search" | "recent" | "category"
+
 interface RoomAppLauncherProps {
   /** The current canonical catalog (Lab-owned; Core renders labels verbatim). */
   apps: readonly RoomAppDefinition[]
@@ -31,7 +33,7 @@ interface RoomAppLauncherProps {
   /** The App currently on the Stage, if any. */
   activeAppId: string | null
   /** Opens the App: same host lifecycle as the inline strip. */
-  onSelect: (appId: string) => void
+  onSelect: (appId: string, launcherMethod?: RoomAppLauncherMethod) => void
   onClose: () => void
   /** True at/above Core's `md` Stage/Chat split breakpoint. */
   isDesktop: boolean
@@ -210,6 +212,140 @@ const ROOM_APP_LAUNCHER_META: Readonly<Record<string, RoomAppLauncherMeta>> = {
   "code-workspace": {
     category: "timers",
     aliases: ["code", "editor", "scratchpad", "pair programming", "snippet"],
+  },
+  "dice-roller": {
+    category: "party",
+    aliases: ["dice", "d20", "dnd", "roll", "rpg", "d6"],
+  },
+  "online-clipboard": {
+    category: "boards",
+    aliases: ["clipboard", "copy", "paste", "qr", "share text", "transfer"],
+  },
+  "one-time-secret": {
+    category: "timers",
+    aliases: [
+      "secret",
+      "password",
+      "api key",
+      "burn after reading",
+      "share secret",
+    ],
+  },
+  "initiative-tracker": {
+    category: "party",
+    aliases: ["dnd", "ttrpg", "rpg", "combat", "turn order", "5e"],
+  },
+  "diff-checker": {
+    category: "timers",
+    aliases: ["diff", "compare", "json diff", "text diff", "code diff"],
+  },
+  "word-chain": {
+    category: "party",
+    aliases: ["last letter", "word game", "shiritori", "vocabulary"],
+  },
+  fishbowl: {
+    category: "party",
+    aliases: ["salad bowl", "taboo", "charades", "password", "party game"],
+  },
+  trivia: {
+    category: "party",
+    aliases: ["quiz", "questions", "pub quiz", "trivia night"],
+  },
+  "synth-piano": {
+    category: "boards",
+    aliases: ["piano", "synth", "synthesizer", "keyboard", "music", "midi"],
+  },
+  "chess-clock": {
+    category: "timers",
+    aliases: ["clock", "timer", "chess timer", "board game timer", "fischer"],
+  },
+  minesweeper: {
+    category: "party",
+    aliases: ["mines", "puzzle", "co-op", "sweep"],
+  },
+  reversi: {
+    category: "party",
+    aliases: ["othello", "board game", "strategy", "discs"],
+  },
+  "twenty-questions": {
+    category: "party",
+    aliases: ["20 questions", "guessing game", "yes or no", "mystery"],
+  },
+  hangman: {
+    category: "party",
+    aliases: ["word guess", "spelling", "custom hangman", "letters"],
+  },
+  "cps-race": {
+    category: "party",
+    aliases: ["cps", "click test", "click speed", "mouse click", "cps test"],
+  },
+  "vocal-range": {
+    category: "timers",
+    aliases: ["vocal", "pitch", "singing", "voice test", "tuner"],
+  },
+  "stereo-audio-check": {
+    category: "timers",
+    aliases: [
+      "stereo",
+      "left right",
+      "speaker test",
+      "headphones",
+      "audio test",
+      "mic check",
+    ],
+  },
+  "screen-pixel-check": {
+    category: "timers",
+    aliases: [
+      "dead pixel",
+      "screen test",
+      "monitor test",
+      "display",
+      "stuck pixel",
+    ],
+  },
+  "live-soundboard": {
+    category: "party",
+    aliases: ["soundboard", "sfx", "sound effects", "rimshot", "dj", "buzzer"],
+  },
+  "morse-telegraph": {
+    category: "timers",
+    aliases: ["morse", "morse code", "telegraph", "cw", "sos", "audio"],
+  },
+  "aspect-ratio-stage": {
+    category: "timers",
+    aliases: [
+      "aspect ratio",
+      "resolution",
+      "16:9",
+      "css",
+      "dimensions",
+      "viewport",
+    ],
+  },
+  "p2p-csv-table": {
+    category: "boards",
+    aliases: ["csv", "tsv", "spreadsheet", "table", "data", "viewer"],
+  },
+  "football-squares": {
+    category: "party",
+    aliases: ["super bowl", "squares", "grid", "nfl", "pool"],
+  },
+  "alignment-chart": {
+    category: "decisions",
+    aliases: ["alignment", "3x3", "2x2", "chaotic good", "meme", "matrix"],
+  },
+  "dnd-point-buy": {
+    category: "party",
+    aliases: ["dnd", "5e", "point buy", "ability scores", "character", "rpg"],
+  },
+  "encounter-builder-5e": {
+    category: "party",
+    aliases: ["dnd", "5e", "encounter", "cr", "monsters", "rpg"],
+  },
+  "farkle-dice": {
+    category: "party",
+    aliases: ["farkle", "dice game", "zilch", "10000", "hot dice"],
   },
 }
 
@@ -391,6 +527,7 @@ export default function RoomAppLauncher({
   const [activeIndex, setActiveIndex] = useState(0)
   const showSearch = apps.length > SEARCH_THRESHOLD
   const effectiveQuery = showSearch ? query : ""
+  const hasSearchQuery = effectiveQuery.trim().length > 0
 
   const recentSet = useMemo(() => new Set(recentAppIds), [recentAppIds])
   const available = useMemo(
@@ -514,11 +651,22 @@ export default function RoomAppLauncher({
     }
     if (event.key === "Enter") {
       event.preventDefault()
-      onSelect(displayResults[Math.min(activeIndex, last)].id)
+      const selected = displayResults[Math.min(activeIndex, last)]
+      onSelect(
+        selected.id,
+        hasSearchQuery
+          ? "search"
+          : recentSet.has(selected.id)
+          ? "recent"
+          : "category"
+      )
     }
   }
 
-  const renderOption = (app: RoomAppDefinition) => {
+  const renderOption = (
+    app: RoomAppDefinition,
+    section: "recent" | "category"
+  ) => {
     const isActive = app.id === activeAppId
     const isHighlighted = displayResults[activeOptionIndex]?.id === app.id
     return (
@@ -536,7 +684,7 @@ export default function RoomAppLauncher({
           data-testid={`launcher-app-${app.id}`}
           data-active-app={isActive ? "true" : undefined}
           onMouseEnter={() => setActiveIndex(displayResults.indexOf(app))}
-          onClick={() => onSelect(app.id)}
+          onClick={() => onSelect(app.id, hasSearchQuery ? "search" : section)}
           className={`flex w-full items-start gap-2 rounded px-2 py-1.5 text-left text-xs ${
             isHighlighted ? "bg-gray-700/60" : ""
           } ${isActive ? "text-white" : "text-gray-200"} hover:bg-gray-700`}
@@ -646,7 +794,9 @@ export default function RoomAppLauncher({
                   <p className="px-1 pb-1 pt-0.5 text-[10px] uppercase tracking-wide text-gray-500">
                     Recent in this Room
                   </p>
-                  <ul>{recentResults.map(renderOption)}</ul>
+                  <ul>
+                    {recentResults.map((app) => renderOption(app, "recent"))}
+                  </ul>
                 </div>
               )}
               {categoryGroups.length > 0 && (
@@ -659,7 +809,9 @@ export default function RoomAppLauncher({
                       <p className="px-1 pb-1 pt-2 text-[10px] uppercase tracking-wide text-gray-500">
                         {group.label}
                       </p>
-                      <ul>{group.apps.map(renderOption)}</ul>
+                      <ul>
+                        {group.apps.map((app) => renderOption(app, "category"))}
+                      </ul>
                     </div>
                   ))}
                 </div>

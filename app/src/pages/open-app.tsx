@@ -79,6 +79,7 @@ export default function OpenApp() {
           trackAnalyticsEvent("DiscoveryCtaClicked", {
             page: acquisitionPage,
             acquisitionPage,
+            app: app.id,
           })
         }
         setState("opening")

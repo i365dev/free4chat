@@ -17,7 +17,6 @@ const routerState = vi.hoisted(() => ({
 }))
 
 const analyticsMocks = vi.hoisted(() => ({
-  gtagEvent: vi.fn(),
   umamiEvent: vi.fn(),
 }))
 
@@ -26,7 +25,6 @@ vi.mock("../../common/utils", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../common/utils")>()
   return {
     ...actual,
-    gtagEvent: analyticsMocks.gtagEvent,
     umamiEvent: analyticsMocks.umamiEvent,
   }
 })
@@ -61,6 +59,7 @@ vi.mock("next/dynamic", () => ({
 
 import Room, {
   getServerSideProps,
+  ROOM_APP_SOCIAL_META,
   roomAppSocialMeta,
   sanitizeRoomId,
 } from "../../pages/room"
@@ -73,7 +72,6 @@ describe("Room invite SSR metadata and auto-admit", () => {
     routerState.isReady = false
     routerState.query = {}
     routerState.push.mockReset()
-    analyticsMocks.gtagEvent.mockReset()
     analyticsMocks.umamiEvent.mockReset()
     window.localStorage.removeItem("rooms")
   })
@@ -176,6 +174,35 @@ describe("Room invite SSR metadata and auto-admit", () => {
       label: "Mermaid Diagram Editor",
       ogSlug: "mermaid-editor",
     })
+    expect(roomAppSocialMeta("dice-roller")).toEqual({
+      label: "Online Dice",
+      ogSlug: "online-dice",
+    })
+    expect(roomAppSocialMeta("online-clipboard")).toEqual({
+      label: "Online Clipboard",
+      ogSlug: "online-clipboard",
+    })
+    expect(roomAppSocialMeta("one-time-secret")).toEqual({
+      label: "One-Time Secret",
+      ogSlug: "one-time-secret",
+    })
+    expect(roomAppSocialMeta("stereo-audio-check")).toEqual({
+      label: "Stereo & Speaker Test",
+      ogSlug: "left-right-audio-test",
+    })
+    expect(roomAppSocialMeta("alignment-chart")).toEqual({
+      label: "Alignment Chart",
+      ogSlug: "alignment-chart-maker",
+    })
+    expect(roomAppSocialMeta("encounter-builder-5e")).toEqual({
+      label: "5e Encounter Builder",
+      ogSlug: "encounter-calculator-5e",
+    })
+    expect(roomAppSocialMeta("farkle-dice")).toEqual({
+      label: "Farkle Dice",
+      ogSlug: "farkle-online",
+    })
+    expect(Object.keys(ROOM_APP_SOCIAL_META)).toHaveLength(59)
     expect(roomAppSocialMeta("my-cool-app")).toEqual({
       label: "My Cool App",
       ogSlug: null,
@@ -251,7 +278,6 @@ describe("Room invite SSR metadata and auto-admit", () => {
       roomName: "invite-room",
       nickName: "Nova Star",
     })
-    expect(analyticsMocks.gtagEvent).toHaveBeenCalledTimes(1)
     expect(analyticsMocks.umamiEvent).toHaveBeenCalledTimes(1)
   })
 

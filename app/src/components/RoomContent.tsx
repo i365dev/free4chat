@@ -17,7 +17,7 @@ import AudioVisualizer from "./AudioVisualizer"
 import FeedbackDialog from "./FeedbackDialog"
 import { LiveTranscriptControl, LiveTranscriptSegments } from "./LiveTranscript"
 import RoomAppHost, { InviteQrCode } from "./RoomAppHost"
-import RoomAppLauncher from "./RoomAppLauncher"
+import RoomAppLauncher, { type RoomAppLauncherMethod } from "./RoomAppLauncher"
 import RoomAudioSinks from "./RoomAudioSinks"
 import RoomCosmosBackdrop from "./RoomCosmosBackdrop"
 import RoomJoiningWarpScreen from "./RoomJoiningWarpScreen"
@@ -467,6 +467,9 @@ export default function RoomContent({
     () => process.env.NODE_ENV === "test"
   )
   const launchSurfaces = useRef(new Map<string, "launcher" | "peer_sync">())
+  const launchMethods = useRef(new Map<string, RoomAppLauncherMethod>())
+  const voiceMicActivatedTrackedRef = useRef(false)
+  const verificationFailedTrackedRef = useRef(false)
   const initialRoomAppLaunchAttemptedRef = useRef(false)
   // Room Apps can mount optimistically before the SFU session is ready. Track
   // whether the Room ever reported Apps enabled so a transient
@@ -1501,9 +1504,17 @@ export default function RoomContent({
   }, [])
 
   const selectRoomApp = useCallback(
-    (appId: string, surface: "launcher" | "peer_sync" = "launcher") => {
-      if (!launchedRoomAppIds.includes(appId))
+    (
+      appId: string,
+      surface: "launcher" | "peer_sync" = "launcher",
+      launcherMethod?: RoomAppLauncherMethod
+    ) => {
+      if (!launchedRoomAppIds.includes(appId)) {
         launchSurfaces.current.set(appId, surface)
+        if (surface === "launcher" && launcherMethod)
+          launchMethods.current.set(appId, launcherMethod)
+        else launchMethods.current.delete(appId)
+      }
       if (
         process.env.NODE_ENV === "production" &&
         surface === "launcher" &&
@@ -1513,7 +1524,11 @@ export default function RoomContent({
         const fromApp = resolveProductionRoomAppId(activeRoomAppId)
         const toApp = resolveProductionRoomAppId(appId)
         if (fromApp && toApp)
-          trackRoomScopedEvent("RoomAppSwitched", { fromApp, toApp })
+          trackRoomScopedEvent("RoomAppSwitched", {
+            fromApp,
+            toApp,
+            ...(launcherMethod ? { launcherMethod } : {}),
+          })
       }
       // Exactly the inline strip's behavior: hide fullscreen, launch (or reuse)
       // the resident host, and make it the current Stage App. The launcher's job
@@ -1673,12 +1688,16 @@ export default function RoomContent({
         const mountedKey = `${roomName}:${productionAppId}`
         if (mountedRoomAppKeysRef.current.has(mountedKey)) return
         mountedRoomAppKeysRef.current.add(mountedKey)
+        const surface = launchSurfaces.current.get(appId) ?? "url_boot"
+        const launcherMethod =
+          surface === "launcher" ? launchMethods.current.get(appId) : undefined
         trackRoomScopedEvent(
           "RoomAppMounted",
           withAcquisitionPage(
             {
               app: productionAppId,
-              surface: launchSurfaces.current.get(appId) ?? "url_boot",
+              surface,
+              ...(launcherMethod ? { launcherMethod } : {}),
             },
             acquisitionPageRef.current
           )
@@ -1806,6 +1825,68 @@ export default function RoomContent({
     generatedApps,
     humanParticipantCount,
     readyRoomAppIds,
+    trackRoomScopedEvent,
+  ])
+
+  const requestedProductionAppId = requestedRoomAppId
+    ? resolveProductionRoomAppId(requestedRoomAppId)
+    : null
+
+  useEffect(() => {
+    if (localMicState !== "live" || voiceMicActivatedTrackedRef.current) return
+    voiceMicActivatedTrackedRef.current = true
+    const currentAppId =
+      (visibleRoomApp && resolveProductionRoomAppId(visibleRoomApp.id)) ??
+      (activeRoomAppId && resolveProductionRoomAppId(activeRoomAppId)) ??
+      sharedSessionRoomAppId ??
+      null
+    trackRoomScopedEvent(
+      "VoiceMicActivated",
+      withAcquisitionPage(
+        {
+          roomType: resolvedRoomType,
+          participantsBucket: participantsBucket(humanParticipantCount),
+          ...(currentAppId ? { app: currentAppId } : {}),
+        },
+        acquisitionPage
+      )
+    )
+  }, [
+    acquisitionPage,
+    activeRoomAppId,
+    humanParticipantCount,
+    localMicState,
+    resolvedRoomType,
+    sharedSessionRoomAppId,
+    trackRoomScopedEvent,
+    visibleRoomApp,
+  ])
+
+  useEffect(() => {
+    if (
+      connectionStatus !== "verification_failed" ||
+      verificationFailedTrackedRef.current
+    )
+      return
+    verificationFailedTrackedRef.current = true
+    trackRoomScopedEvent(
+      "RoomClientError",
+      withAcquisitionPage(
+        {
+          code: "turnstile_verification_failed",
+          surface: optimisticRoomAppShell ? "optimistic_app" : "room_gate",
+          ...(requestedProductionAppId
+            ? { app: requestedProductionAppId }
+            : {}),
+        },
+        acquisitionPage
+      )
+    )
+  }, [
+    acquisitionPage,
+    connectionStatus,
+    optimisticRoomAppShell,
+    requestedProductionAppId,
     trackRoomScopedEvent,
   ])
 
@@ -3997,7 +4078,9 @@ export default function RoomContent({
                           apps={roomApps}
                           recentAppIds={prunedRecentRoomAppIds}
                           activeAppId={activeRoomAppId}
-                          onSelect={selectRoomApp}
+                          onSelect={(appId, launcherMethod) =>
+                            selectRoomApp(appId, "launcher", launcherMethod)
+                          }
                           onClose={() => setRoomAppsLauncherOpen(false)}
                           isDesktop={isMd}
                           anchorRef={roomAppsLauncherAnchorRef}

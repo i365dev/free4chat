@@ -4186,7 +4186,14 @@ export function useSfuChatRoom(
         !reportedIceFailure
       ) {
         reportedIceFailure = true
-        trackAnalyticsEvent("RoomClientError", { code: "sfu_ice_failed" })
+        const participantCount =
+          participantMapRef.current.size || (sessionRef.current ? 1 : 0)
+        const app = resolveProductionRoomAppId(mountedAppRef.current)
+        trackAnalyticsEvent("RoomClientError", {
+          code: "sfu_ice_failed",
+          participantsBucket: participantsBucket(participantCount),
+          ...(app ? { app } : {}),
+        })
       }
     }
     pc.onconnectionstatechange = () => {
@@ -5317,10 +5324,16 @@ export function useSfuChatRoom(
           error_type: errorType,
         })
       } else {
-        if (err instanceof Error && err.name === "NotAllowedError")
+        if (err instanceof Error && err.name === "NotAllowedError") {
+          const participantCount =
+            participantMapRef.current.size || (sessionRef.current ? 1 : 0)
+          const app = resolveProductionRoomAppId(mountedAppRef.current)
           trackAnalyticsEvent("RoomClientError", {
             code: "mic_permission_denied",
+            participantsBucket: participantsBucket(participantCount),
+            ...(app ? { app } : {}),
           })
+        }
         sfuClientDiagnostic("local_microphone_unavailable", {
           error_type: errorType,
         })

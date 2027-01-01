@@ -981,6 +981,9 @@ export default function RoomAppHost({
       if (portRef.current === port && !readyRef.current)
         trackAnalyticsEvent("RoomClientError", {
           code: "app_handshake_timeout",
+          ...(app.source === "generated"
+            ? { appSource: "generated" }
+            : { app: app.id }),
         })
     }, 15_000)
     port.start()

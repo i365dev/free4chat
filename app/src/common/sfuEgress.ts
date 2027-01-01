@@ -1,4 +1,5 @@
 export const SFU_EGRESS_SAMPLE_INTERVAL_MS = 5 * 60 * 1000
+export const SFU_EGRESS_MIN_INTERVAL_BYTES = 16 * 1024
 
 export type SfuEgressSampleReason =
   | "interval"
@@ -182,6 +183,8 @@ export function createSfuEgressSampler(
   let source: unknown = undefined
   let previous: SfuEgressStats | null = null
   let lastObservedAt: number | null = null
+  let pendingBytes: SfuEgressBytes = { ...EMPTY_BYTES }
+  let pendingIntervalMs = 0
   let pending: Promise<void> | null = null
 
   const run = (
@@ -194,6 +197,8 @@ export function createSfuEgressSampler(
       source = nextSource
       previous = null
       lastObservedAt = null
+      pendingBytes = { ...EMPTY_BYTES }
+      pendingIntervalMs = 0
     }
 
     let report: PromiseLike<unknown> | unknown
@@ -210,17 +215,37 @@ export function createSfuEgressSampler(
         const current = aggregateSfuEgressStats(value)
         const observedAt = now()
         const delta = sfuEgressDelta(previous, current)
-        const intervalMs =
+        const stepMs =
           lastObservedAt === null ? 0 : Math.max(0, observedAt - lastObservedAt)
         previous = current
         lastObservedAt = observedAt
         if (!delta) return
-        const bytes = totalBytes(delta)
-        if (!bytes || (reason === "disconnect" && bytes < 1024)) return
+        const accumulated: SfuEgressBytes = {
+          audioBytes: addBytes(pendingBytes.audioBytes, delta.audioBytes),
+          videoBytes: addBytes(pendingBytes.videoBytes, delta.videoBytes),
+          dataChannelBytes: addBytes(
+            pendingBytes.dataChannelBytes,
+            delta.dataChannelBytes
+          ),
+        }
+        const bytes = totalBytes(accumulated)
+        const intervalMs = pendingIntervalMs + stepMs
+        if (!bytes) {
+          pendingIntervalMs = 0
+          return
+        }
+        if (reason === "interval" && bytes < SFU_EGRESS_MIN_INTERVAL_BYTES) {
+          pendingBytes = accumulated
+          pendingIntervalMs = intervalMs
+          return
+        }
+        pendingBytes = { ...EMPTY_BYTES }
+        pendingIntervalMs = 0
+        if (reason === "disconnect" && bytes < 1024) return
         try {
           emit(
             {
-              ...delta,
+              ...accumulated,
               totalBytes: bytes,
               ...(app ? { app } : {}),
               intervalMs,
